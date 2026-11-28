@@ -1,0 +1,118 @@
+<!doctype html><html><head><meta charset="utf-8"><style>*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0b1220;font-family:"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#e8eef8;padding:20px}
+.card{width:1200px;height:675px;margin:0 0 30px;border-radius:28px;padding:44px 56px;position:relative;overflow:hidden;display:flex;flex-direction:column;
+ background:radial-gradient(circle at 85% 12%,rgba(250,204,21,.18) 0,transparent 45%),linear-gradient(135deg,#1a1730 0%,#0a1630 100%);border:2px solid #b8932e}
+.top{display:flex;justify-content:space-between;align-items:center;font-size:20px;letter-spacing:.14em;text-transform:uppercase;color:#d9c48a}
+.badge{background:#facc15;color:#1a1730;font-weight:800;padding:8px 18px;border-radius:999px;letter-spacing:.06em}
+h1{font-size:50px;line-height:1.05;margin-top:16px;font-weight:800}
+.sub{font-size:23px;margin-top:8px;color:#c9d6ea}
+.foot{position:absolute;bottom:24px;left:56px;right:56px;display:flex;justify-content:space-between;font-size:17px;color:#9a8f6a;letter-spacing:.06em}
+/* card 1 */
+.flow{display:grid;grid-template-columns:330px 70px 1fr;align-items:center;margin:28px 0 0;gap:0}
+.pots{display:grid;gap:10px}
+.pot{display:flex;justify-content:space-between;align-items:center;background:rgba(255,255,255,.06);border:1px solid rgba(250,204,21,.35);border-radius:14px;padding:8px 18px;font-size:22px}
+.pot b{color:#facc15;font-size:24px}
+.pot span{color:#9fb0cc;font-size:18px}
+.potsnote{font-size:17px;color:#9fb0cc;margin-top:6px;line-height:1.3}
+.arrow{font-size:54px;color:#facc15;text-align:center}
+.table{display:flex;flex-direction:column;height:372px;border-radius:14px;overflow:hidden;border:1px solid rgba(250,204,21,.45)}
+.zone{display:flex;align-items:center;justify-content:space-between;padding:0 22px;font-size:22px;font-weight:700}
+.zone small{font-weight:400;font-size:18px;opacity:.85}
+.z1{flex:8;background:linear-gradient(90deg,#facc15,#e3b51a);color:#1a1730}
+.z2{flex:16;background:linear-gradient(90deg,#b8932e,#9c7a22);color:#fff8e0}
+.z3{flex:32;background:linear-gradient(90deg,#7c8db0,#5a6b90);color:#fff}
+.z4{flex:44;background:rgba(255,255,255,.06);color:#9fb0cc}
+.zone .pos{font-size:20px;min-width:110px}
+/* card 2 */
+.line{position:relative;margin:26px 0 0;height:250px}
+.rail{position:absolute;left:0;right:0;top:150px;height:4px;background:rgba(250,204,21,.45);border-radius:2px}
+.wk{position:absolute;top:0;width:58px;margin-left:-29px;height:300px;display:flex;flex-direction:column;align-items:center}
+.dot{position:absolute;top:139px;width:26px;height:26px;border-radius:50%;background:#facc15;border:4px solid #1a1730}
+.dot.ko{background:#7c8db0}
+.dot.fin{background:#fff;box-shadow:0 0 0 4px #facc15}
+.date{position:absolute;top:178px;font-size:15px;color:#c9d6ea;white-space:nowrap}
+.lab{position:absolute;bottom:182px;font-size:17px;font-weight:700;text-align:center;white-space:nowrap}
+.band{position:absolute;top:22px;height:60px;border-radius:12px;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.1;padding:0 6px;font-size:17px;font-weight:800}
+.b-league{background:rgba(250,204,21,.16);border:1px solid #facc15;color:#facc15}
+.b-ko{background:rgba(124,141,176,.18);border:1px solid #7c8db0;color:#dbe4f5}
+.b-fin{background:#facc15;color:#1a1730}
+.md1{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center;margin-top:8px;font-size:19px}
+.md1 b{color:#facc15;font-size:20px;margin-right:6px}
+.md1 span{background:rgba(255,255,255,.07);border:1px solid rgba(250,204,21,.3);border-radius:999px;padding:6px 14px}
+
+.fx{display:grid;grid-template-columns:1fr 1fr;gap:10px 22px;margin-top:22px}
+.fx div{display:flex;justify-content:space-between;background:rgba(255,255,255,.06);border:1px solid rgba(250,204,21,.3);border-radius:12px;padding:9px 16px;font-size:20px}
+.fx small{color:#9fb0cc;font-size:16px;align-self:center}
+.rest{margin-top:16px;font-size:18px;color:#c9d6ea;line-height:1.4}
+.rest b{color:#facc15}
+</style></head><body>
+
+<div class="card" id="format">
+  <div class="top"><span>Top 100 · Season 29</span><span class="badge">⭐ Youth Cup</span></div>
+  <h1>One table. 59 academies.</h1>
+  <div class="sub">Six league-stage matches each, then the table decides your fate</div>
+  <div class="flow">
+    <div>
+      <div class="pots">
+        <div class="pot"><b>Pot 1</b><span>Rated 82–87 · 12 clubs</span></div>
+        <div class="pot"><b>Pot 2</b><span>Rated 80–82 · 12 clubs</span></div>
+        <div class="pot"><b>Pot 3</b><span>Rated 78–80 · 12 clubs</span></div>
+        <div class="pot"><b>Pot 4</b><span>Rated 75–78 · 12 clubs</span></div>
+        <div class="pot"><b>Pot 5</b><span>Rated 70–75 · 11 clubs</span></div>
+      </div>
+      <div class="potsnote">Pots by registered rating · two matches against your own pot, one against each other pot · 3 home, 3 away</div>
+    </div>
+    <div class="arrow">➜</div>
+    <div class="table">
+      <div class="zone z1"><span class="pos">1st–8th</span><span>Cup last 16</span></div>
+      <div class="zone z2"><span class="pos">9th–24th</span><span>Cup play-off <small>· winners into the last 16</small></span></div>
+      <div class="zone z3"><span class="pos">25th–56th</span><span>Shield last 32</span></div>
+      <div class="zone" style="flex:6;background:rgba(255,255,255,.06);color:#9fb0cc"><span class="pos">57th–59th</span><span>Out</span></div>
+    </div>
+  </div>
+  <div class="foot"><span>Play-off, last 32 and last 16: one match, higher-placed club at home · QF, SF and final: two legs</span><span>smtop100.blog</span></div>
+</div>
+
+<div class="card" id="calendar">
+  <div class="top"><span>Top 100 · Season 29</span><span class="badge">⭐ Youth Cup</span></div>
+  <h1>Road to the final</h1>
+  <div class="sub">Every match is a Saturday friendly: 15 Saturdays from 12 December</div>
+  <div class="line" id="line"><div class="rail"></div></div>
+  <div class="md1"><b>Matchday 1 · Sat 12 Dec</b><span>Valencia v Espanyol</span><span>Celtic v Barcelona</span><span>Man City v River Plate</span><span>Bayern v Leverkusen</span></div>
+  <div class="foot"><span>Seven league Saturdays: every club plays six and rests once · the home club sends the invite</span><span>smtop100.blog</span></div>
+</div>
+
+<div class="card" id="md1">
+  <div class="top"><span>Top 100 · Season 29</span><span class="badge">⭐ Youth Cup</span></div>
+  <h1>Matchday 1 · Saturday 12 December</h1>
+  <div class="sub">The pick of the opening fixtures</div>
+  <div class="fx">
+    <div><span>Valencia CF v RCD Espanyol</span><small>Pot 1 v Pot 1</small></div>
+    <div><span>Celtic v Barcelona</span><small>Pot 1 v Pot 1</small></div>
+    <div><span>Atletico Madrid v Hertha BSC</span><small>Pot 1 v Pot 1</small></div>
+    <div><span>Manchester City v River Plate</span><small>Pot 2 v Pot 2</small></div>
+    <div><span>São Paulo FC v Chelsea</span><small>Pot 2 v Pot 2</small></div>
+    <div><span>Tottenham v CSKA Moskva</span><small>Pot 2 v Pot 2</small></div>
+    <div><span>Bayern München v Leverkusen</span><small>Pot 3 v Pot 3</small></div>
+    <div><span>Dortmund v Werder Bremen</span><small>Pot 3 v Pot 3</small></div>
+    <div><span>SS Lazio v SL Benfica</span><small>Pot 4 v Pot 4</small></div>
+    <div><span>Arsenal v Crystal Palace</span><small>Pot 5 v Pot 5</small></div>
+  </div>
+  <div class="rest"><b>Rest weeks:</b> Torino (MD1), Juventus (MD2), Atletico Madrid (MD3), Villarreal (MD4), Benfica (MD5), Chelsea (MD6). They meet on MD7, 23 Jan: Juventus v Benfica, Atletico v Chelsea, Villarreal v Torino. Everyone else rests on MD7.</div>
+  <div class="foot"><span>All 29 matchday 1 fixtures are on the tournament page</span><span>smtop100.blog</span></div>
+</div>
+<script>
+const weeks=['12 Dec','19 Dec','26 Dec','2 Jan','9 Jan','16 Jan','23 Jan','30 Jan','6 Feb','13 Feb','20 Feb','27 Feb','6 Mar','13 Mar','20 Mar'];
+const line=document.getElementById('line');const W=1088;const x=i=>30+i*(W-60)/14;
+weeks.forEach((d,i)=>{const w=document.createElement('div');w.className='wk';w.style.left=x(i)+'px';
+ const cls=i<7?'':i>=13?'fin':'ko';
+ w.innerHTML=`<div class="dot ${cls}"></div><div class="date" style="top:${i%2?206:178}px">${d}</div>`+(i<7?`<div class="lab">MD${i+1}</div>`:'');line.appendChild(w);});
+const band=(a,b,text,cls)=>{const e=document.createElement('div');e.className='band '+cls;const pad=a===b?34:22;e.style.left=(x(a)-pad)+'px';e.style.width=(x(b)-x(a)+pad*2)+'px';if(a===b){e.style.fontSize='14px';e.style.padding='0';e.style.whiteSpace='nowrap';}e.innerHTML=text;line.appendChild(e);};
+band(0,6,'League stage · 7 Saturdays','b-league');
+band(7,7,'Play-off<br>+ R32','b-ko');
+band(8,8,'Last<br>16','b-ko');
+band(9,10,'Quarter-finals','b-ko');
+band(11,12,'Semi-finals','b-ko');
+band(13,14,'Finals','b-fin');
+</script>
+</body></html>

@@ -60,7 +60,7 @@ export default function LeagueTable({ rows = [], compact = false, highlightIds =
             return <tr key={row.entryId} className={[`lt-row lt-row--${row.zone || 'out'}`, cutLine ? 'lt-row--cut' : '', highlighted.has(row.entryId) ? 'lt-row--mine' : ''].join(' ')}>
               <td className="lt-pos"><span>{row.position}</span></td>
               <th scope="row" className="lt-club"><span className="lt-club__name">{row.name}</span>{row.managerName && <span className="lt-club__manager">{row.managerName}</span>}</th>
-              <td><span className={`lt-div lt-div--${row.pot}`}>D{row.pot}</span></td>
+              <td><span className={`lt-div lt-div--${row.pot}`}>{potLabel === 'Pot' ? 'P' : 'D'}{row.pot}</span></td>
               <td>{row.played}</td>
               <td className="lt-wide">{row.won}</td>
               <td className="lt-wide">{row.drawn}</td>
