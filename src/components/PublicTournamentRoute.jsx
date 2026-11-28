@@ -22,6 +22,7 @@ function publicRouteRows(rows = []) {
 
 function isCurrentTop100WorldClubCupRoute(route) {
   return route?.mode === 'slug'
+    && !route.home
     && route.worldSlug === 'top-100'
     && route.competitionSlug === 'world-club-cup'
     && !route.seasonSlug;
