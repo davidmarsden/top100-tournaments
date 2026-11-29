@@ -29,6 +29,8 @@ h1{font-size:50px;line-height:1.05;margin-top:16px;font-weight:800}
 .wk{position:absolute;top:0;width:58px;margin-left:-29px;height:300px;display:flex;flex-direction:column;align-items:center}
 .dot{position:absolute;top:139px;width:26px;height:26px;border-radius:50%;background:#facc15;border:4px solid #1a1730}
 .dot.ko{background:#7c8db0}
+.dot.off{background:#2a3550;border-color:#1a1730}
+.b-off{background:transparent;border:1px dashed #5a6b90;color:#9fb0cc}
 .dot.fin{background:#fff;box-shadow:0 0 0 4px #facc15}
 .date{position:absolute;top:178px;font-size:15px;color:#c9d6ea;white-space:nowrap}
 .lab{position:absolute;bottom:182px;font-size:17px;font-weight:700;text-align:center;white-space:nowrap}
@@ -49,7 +51,7 @@ h1{font-size:50px;line-height:1.05;margin-top:16px;font-weight:800}
 
 <div class="card" id="format">
   <div class="top"><span>Top 100 · Season 29</span><span class="badge">⭐ Youth Cup</span></div>
-  <h1>One table. 59 academies.</h1>
+  <h1>One table. 60 academies.</h1>
   <div class="sub">Six league-stage matches each, then the table decides your fate</div>
   <div class="flow">
     <div>
@@ -58,7 +60,7 @@ h1{font-size:50px;line-height:1.05;margin-top:16px;font-weight:800}
         <div class="pot"><b>Pot 2</b><span>Rated 80–82 · 12 clubs</span></div>
         <div class="pot"><b>Pot 3</b><span>Rated 78–80 · 12 clubs</span></div>
         <div class="pot"><b>Pot 4</b><span>Rated 75–78 · 12 clubs</span></div>
-        <div class="pot"><b>Pot 5</b><span>Rated 70–75 · 11 clubs</span></div>
+        <div class="pot"><b>Pot 5</b><span>Rated 70–75 · 12 clubs</span></div>
       </div>
       <div class="potsnote">Pots by registered rating · two matches against your own pot, one against each other pot · 3 home, 3 away</div>
     </div>
@@ -67,7 +69,7 @@ h1{font-size:50px;line-height:1.05;margin-top:16px;font-weight:800}
       <div class="zone z1"><span class="pos">1st–8th</span><span>Cup last 16</span></div>
       <div class="zone z2"><span class="pos">9th–24th</span><span>Cup play-off <small>· winners into the last 16</small></span></div>
       <div class="zone z3"><span class="pos">25th–56th</span><span>Shield last 32</span></div>
-      <div class="zone" style="flex:6;background:rgba(255,255,255,.06);color:#9fb0cc"><span class="pos">57th–59th</span><span>Out</span></div>
+      <div class="zone" style="flex:6;background:rgba(255,255,255,.06);color:#9fb0cc"><span class="pos">57th–60th</span><span>Out</span></div>
     </div>
   </div>
   <div class="foot"><span>Play-off, last 32 and last 16: one match, higher-placed club at home · QF, SF and final: two legs</span><span>smtop100.blog</span></div>
@@ -76,10 +78,10 @@ h1{font-size:50px;line-height:1.05;margin-top:16px;font-weight:800}
 <div class="card" id="calendar">
   <div class="top"><span>Top 100 · Season 29</span><span class="badge">⭐ Youth Cup</span></div>
   <h1>Road to the final</h1>
-  <div class="sub">Every match is a Saturday friendly: 15 Saturdays from 12 December</div>
+  <div class="sub">Every match is a Saturday friendly: six league Saturdays from 12 December</div>
   <div class="line" id="line"><div class="rail"></div></div>
   <div class="md1"><b>Matchday 1 · Sat 12 Dec</b><span>Valencia v Espanyol</span><span>Celtic v Barcelona</span><span>Man City v River Plate</span><span>Bayern v Leverkusen</span></div>
-  <div class="foot"><span>Seven league Saturdays: every club plays six and rests once · the home club sends the invite</span><span>smtop100.blog</span></div>
+  <div class="foot"><span>Six league Saturdays, then 23 January off · the home club sends the invite</span><span>smtop100.blog</span></div>
 </div>
 
 <div class="card" id="md1">
@@ -98,17 +100,18 @@ h1{font-size:50px;line-height:1.05;margin-top:16px;font-weight:800}
     <div><span>SS Lazio v SL Benfica</span><small>Pot 4 v Pot 4</small></div>
     <div><span>Arsenal v Crystal Palace</span><small>Pot 5 v Pot 5</small></div>
   </div>
-  <div class="rest"><b>Rest weeks:</b> Torino (MD1), Juventus (MD2), Atletico Madrid (MD3), Villarreal (MD4), Benfica (MD5), Chelsea (MD6). They meet on MD7, 23 Jan: Juventus v Benfica, Atletico v Chelsea, Villarreal v Torino. Everyone else rests on MD7.</div>
-  <div class="foot"><span>All 29 matchday 1 fixtures are on the tournament page</span><span>smtop100.blog</span></div>
+  <div class="rest"><b>Late entry:</b> Udinese join in Pot 5 and play the six clubs that had a rest week: Udinese v Torino (MD1), Juventus v Udinese (MD2), Atletico v Udinese (MD3), Villarreal v Udinese (MD4), Udinese v Benfica (MD5), Udinese v Chelsea (MD6). No rest weeks, no matchday 7.</div>
+  <div class="foot"><span>All 30 matchday 1 fixtures are on the tournament page</span><span>smtop100.blog</span></div>
 </div>
 <script>
 const weeks=['12 Dec','19 Dec','26 Dec','2 Jan','9 Jan','16 Jan','23 Jan','30 Jan','6 Feb','13 Feb','20 Feb','27 Feb','6 Mar','13 Mar','20 Mar'];
 const line=document.getElementById('line');const W=1088;const x=i=>30+i*(W-60)/14;
 weeks.forEach((d,i)=>{const w=document.createElement('div');w.className='wk';w.style.left=x(i)+'px';
- const cls=i<7?'':i>=13?'fin':'ko';
- w.innerHTML=`<div class="dot ${cls}"></div><div class="date" style="top:${i%2?206:178}px">${d}</div>`+(i<7?`<div class="lab">MD${i+1}</div>`:'');line.appendChild(w);});
+ const cls=i<6?'':i===6?'off':i>=13?'fin':'ko';
+ w.innerHTML=`<div class="dot ${cls}"></div><div class="date" style="top:${i%2?206:178}px">${d}</div>`+(i<6?`<div class="lab">MD${i+1}</div>`:'');line.appendChild(w);});
 const band=(a,b,text,cls)=>{const e=document.createElement('div');e.className='band '+cls;const pad=a===b?34:22;e.style.left=(x(a)-pad)+'px';e.style.width=(x(b)-x(a)+pad*2)+'px';if(a===b){e.style.fontSize='14px';e.style.padding='0';e.style.whiteSpace='nowrap';}e.innerHTML=text;line.appendChild(e);};
-band(0,6,'League stage · 7 Saturdays','b-league');
+band(0,5,'League stage · 6 Saturdays','b-league');
+band(6,6,'Free<br>week','b-off');
 band(7,7,'Play-off<br>+ R32','b-ko');
 band(8,8,'Last<br>16','b-ko');
 band(9,10,'Quarter-finals','b-ko');
