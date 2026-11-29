@@ -35,6 +35,7 @@ export default function LeaguePhaseManager({ selectedTournament, onDataChanged }
   const [issues, setIssues] = useState([]);
   const [smArrangements, setSmArrangements] = useState(new Map());
   const [portalReports, setPortalReports] = useState([]);
+  const [savedRoundDates, setSavedRoundDates] = useState([]);
   const [firstWednesday, setFirstWednesday] = useState(selectedTournament?.league_first_matchday || leagueFormat(selectedTournament).defaultFirstMatchday);
   const [seed, setSeed] = useState('');
   const [preview, setPreview] = useState(null);
@@ -43,13 +44,14 @@ export default function LeaguePhaseManager({ selectedTournament, onDataChanged }
 
   async function load() {
     if (!hasSupabaseConfig || !supabase || !tournamentId) return;
-    const [t, e, m, i, sa, pr] = await Promise.all([
+    const [t, e, m, i, sa, pr, rd] = await Promise.all([
       supabase.from('tournaments').select('*').eq('id', tournamentId).single(),
       supabase.from('tournament_entries').select('id, team_id, pot, rating, withdrawn, disqualified, teams(id, name), managers(id, name, display_name)').eq('tournament_id', tournamentId),
       supabase.from('matches').select('id, stage, bracket, round, leg, match_order, fixture_date, home_entry_id, away_entry_id, home_away_swapped_at, home_score, away_score, home_normal_time_score, away_normal_time_score, home_extra_time_score, away_extra_time_score, winner_entry_id, loser_entry_id, status, decided_by, forfeit, walkover, source_id').eq('tournament_id', tournamentId),
       supabase.rpc('league_phase_result_issues', { target_tournament_id: tournamentId }),
       supabase.rpc('league_phase_sm_arrangements', { target_tournament_id: tournamentId }),
       supabase.from('manager_match_arrangements').select('match_id, tournament_entry_id, status, updated_at, matches!inner(tournament_id)').eq('matches.tournament_id', tournamentId),
+      supabase.from('tournament_round_dates').select('bracket, round, leg1_date, leg2_date').eq('tournament_id', tournamentId),
     ]);
     if (t.error || e.error || m.error) return setStatus('Could not load the tournament: ' + (t.error || e.error || m.error).message);
     setTournament(t.data);
@@ -59,6 +61,7 @@ export default function LeaguePhaseManager({ selectedTournament, onDataChanged }
     setIssues(i.error ? [] : i.data || []);
     setSmArrangements(new Map((sa.error ? [] : sa.data || []).filter((row) => row.sm_status).map((row) => [row.match_id, row])));
     setPortalReports(pr.error ? [] : pr.data || []);
+    setSavedRoundDates(rd.error ? [] : rd.data || []);
     setFirstWednesday(t.data?.league_first_matchday || leagueFormat(t.data).defaultFirstMatchday);
   }
 
@@ -130,9 +133,21 @@ export default function LeaguePhaseManager({ selectedTournament, onDataChanged }
     return data ? `${data} result(s) filled from SM Sync.` : 'No new results in SM Sync. Results arrive after the daily Sync.';
   });
 
+  // Knockout dates saved with the draw (or edited in Knockout dates) win over the
+  // calendar worked out from the matchday count: a late entry can fill the rest-week
+  // slot and shorten the league stage without moving the published knockout dates.
+  const roundDatesFor = () => {
+    const computed = knockoutRoundDates(tournament?.league_first_matchday || firstWednesday, calendarOptions);
+    const saved = new Map(savedRoundDates.filter((row) => row.leg1_date).map((row) => [`${row.bracket}|${row.round}`, row]));
+    return computed.map((row) => {
+      const kept = saved.get(`${row.bracket}|${row.round}`);
+      return kept ? { ...row, leg1_date: kept.leg1_date, leg2_date: kept.leg2_date } : row;
+    });
+  };
+
   const buildPlayoffs = () => run('Building the play-off and Shield last 32', async () => {
     if (knockoutMatches.some((m) => (m.bracket === 'Cup' && m.round === 'Play-off') || (m.bracket === 'Shield' && m.round === 'R32'))) throw new Error('The play-off and Shield last 32 already exist.');
-    const dates = knockoutRoundDates(tournament?.league_first_matchday || firstWednesday, calendarOptions);
+    const dates = roundDatesFor();
     const { rows, incomplete } = buildPostLeagueRounds(table, { tournamentId, roundDates: dates, split, singleLegRounds: format.singleLegRounds });
     if (incomplete && !window.confirm(`${incomplete} club(s) have not played all 6 matches. Build the knockouts from the table as it stands?`)) return 'Not built.';
     const { error } = await supabase.from('matches').insert(rows);
@@ -153,7 +168,7 @@ export default function LeaguePhaseManager({ selectedTournament, onDataChanged }
 
   const buildR16 = () => run('Building the Cup last 16', async () => {
     if (r16Exists) throw new Error('The Cup last 16 already exists.');
-    const rows = buildCupRoundOf16(table, playoffWinners, { tournamentId, roundDates: knockoutRoundDates(tournament?.league_first_matchday || firstWednesday, calendarOptions), singleLegRounds: format.singleLegRounds });
+    const rows = buildCupRoundOf16(table, playoffWinners, { tournamentId, roundDates: roundDatesFor(), singleLegRounds: format.singleLegRounds });
     const { error } = await supabase.from('matches').insert(rows);
     if (error) throw error;
     return 'Built the Cup last 16. Later rounds (and the Shield last 16 onward) are built in Knockout.';
