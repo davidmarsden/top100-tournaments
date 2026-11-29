@@ -7,6 +7,6 @@ const { chromium } = require('playwright');
   const browser = await chromium.launch();
   const page = await browser.newPage({ deviceScaleFactor: 2, viewport: { width: 1280, height: 1500 } });
   await page.goto('file://' + path.join(__dirname, 's29-yc-league-cards.html'));
-  for (const id of ['format', 'calendar', 'md1']) await (await page.$('#' + id)).screenshot({ path: path.join(out, `s29-yc-league-${id}.png`) });
+  for (const id of ['format', 'calendar', 'md1']) await (await page.$('#' + id)).screenshot({ path: path.join(out, `s29-yc-league-${id}-v2.png`) });
   await browser.close();
 })();
