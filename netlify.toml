@@ -1,3 +1,9 @@
+[build]
+  # Skip production deploys for commits that only touch files the site doesn't
+  # ship (migrations, ops, tests, docs). Exit 0 skips; missing or
+  # unchanged CACHED_COMMIT_REF always builds.
+  ignore = "[ -n \"$CACHED_COMMIT_REF\" ] && [ \"$CACHED_COMMIT_REF\" != \"$COMMIT_REF\" ] && git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- . ':(exclude)docs' ':(exclude)tests' ':(exclude)supabase' ':(exclude)ops' ':(exclude).github' ':(exclude)*.md'"
+
 [build.environment]
   # These values are public identifiers or URLs, not credentials. Netlify's
   # secret scanner otherwise flags them when they legitimately appear in the
