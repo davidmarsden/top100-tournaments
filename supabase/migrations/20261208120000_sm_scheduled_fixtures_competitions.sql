@@ -8,8 +8,6 @@
 --     { "<action>": [days read in full] }; a plain array is still accepted and
 --     means the friendlies' days (the earlier client);
 --   * the World Club Cup arrangement check only looks at friendlies.
---
--- @permissions private public.soccer_manager_scheduled_fixtures: written by save_soccer_manager_scheduled_fixtures(), read by league_phase_sm_arrangements()
 
 alter table public.soccer_manager_scheduled_fixtures
   add column if not exists source_action text not null default 'friendly';
