@@ -116,11 +116,10 @@ export default function PublicLeaguePhasePage({ tournamentId }) {
     for (const row of forfeits) recorded.set(row.match_id, [...(recorded.get(row.match_id) || []), row.forfeiting_entry_id]);
     return new Map(matches.filter((m) => m.status === 'forfeit').map((m) => [m.id, forfeitingIds(m, recorded.get(m.id))]));
   }, [matches, forfeits]);
-  const table = useMemo(() => {
-    const count = new Map();
-    for (const m of league) for (const id of forfeitersByMatch.get(m.id) || []) count.set(id, (count.get(id) || 0) + 1);
-    return calculateLeagueTable(entries, league, { split: leagueSplit(leagueFormat(tournament)) }).map((row) => ({ ...row, forfeits: count.get(row.entryId) || 0 }));
-  }, [entries, league, tournament, forfeitersByMatch]);
+  const table = useMemo(
+    () => calculateLeagueTable(entries, league, { split: leagueSplit(leagueFormat(tournament)), forfeitersByMatch }),
+    [entries, league, tournament, forfeitersByMatch],
+  );
   const matchdayTotal = Math.max(6, ...league.map((m) => matchdayOf(m) || 0));
   const latest = useMemo(() => latestPlayedMatchday(league), [league]);
   const matchdays = useMemo(() => [...new Set(league.map(matchdayOf).filter(Boolean))].sort((a, b) => a - b), [league]);
@@ -251,7 +250,7 @@ export default function PublicLeaguePhasePage({ tournamentId }) {
         <p>Every registered academy takes part. Matches are Saturday friendlies in Soccer Manager. Every player must be aged 21 or under on 17 November 2026, and there are no loans: field an ineligible player and the match is a 0–3 forfeit. Report an ineligible opponent to the organiser by 10pm on the Monday after the match.</p>
         <h3>League stage</h3>
         <p>Clubs are drawn from five pots by registered rating (pot 1 the highest rated). Each club plays six matches: one club from each of the other four pots and two from its own, three at home and three away.{matchdayTotal === 7 ? ' With an odd number of clubs the league stage runs over seven Saturdays and every club has one rest week; four clubs play a slightly different mix of pots as a result.' : ''} All {entries.length || registered.length} clubs share one table.</p>
-        <p>Order in the table: points (3 for a win, 1 for a draw), goal difference, goals scored, wins, then the total points of the clubs you played.</p>
+        <p>Order in the table: points (3 for a win, 1 for a draw), goal difference, goals scored, fewer forfeits, wins, then the total points of the clubs you played.</p>
         <h3>What your position means</h3>
         <p><b>1st–8th:</b> straight into the Youth Cup last 16. <b>9th–24th:</b> a play-off (9th v 24th, 10th v 23rd …) for the other eight places. <b>25th–56th:</b> the {tournament.secondary_bracket_name || 'Shield'} last 32 (25th v 56th …). <b>57th and below:</b> out.</p>
         <h3>Knockouts</h3>
@@ -263,7 +262,7 @@ export default function PublicLeaguePhasePage({ tournamentId }) {
         <p>Every Top 100 club takes part. Matches are friendlies played on Wednesdays, so there are no eligibility rules or fitness worries: pick your strongest team.</p>
         <h3>League stage</h3>
         <p>Clubs are drawn from five pots, one per Division. Each club plays six matches, one a week: one club from each of the other four Divisions and two from its own, three at home and three away. All {entries.length || 100} clubs share one table.</p>
-        <p>Order in the table: points (3 for a win, 1 for a draw), goal difference, goals scored, wins, then the total points of the clubs you played.</p>
+        <p>Order in the table: points (3 for a win, 1 for a draw), goal difference, goals scored, fewer forfeits, wins, then the total points of the clubs you played.</p>
         <h3>What your position means</h3>
         <p><b>1st–8th:</b> straight into the World Club Cup last 16. <b>9th–24th:</b> a two-legged play-off (9th v 24th, 10th v 23rd …) for the other eight places. <b>25th–56th:</b> the Shield last 32 (25th v 56th …). <b>57th–100th:</b> out.</p>
         <h3>Knockouts</h3>

@@ -44,6 +44,27 @@ test('table: points, forfeits and double forfeits; tiebreakers', () => {
   assert.deepEqual(table.map((row) => row.entryId), [4, 1, 2, 3]);
 });
 
+test('table: level on points, GD and GF, more forfeits ranks lower', () => {
+  const entries = [1, 2, 3, 4].map((id) => ({ id, name: `C${id}`, pot: 1 }));
+  const m = (id, order, home, away, extra) => ({ id, stage: LEAGUE_STAGE, match_order: order, home_entry_id: home, away_entry_id: away, ...extra });
+  const matches = [
+    // C1 wins 3-0 on the pitch, loses a forfeit 0-3; C2 loses 0-3 on the pitch, wins a forfeit 3-0.
+    m(10, 1, 1, 3, { status: 'played', home_score: 3, away_score: 0 }),
+    m(11, 2, 1, 4, { status: 'forfeit', home_score: 0, away_score: 3, winner_entry_id: 4, loser_entry_id: 1 }),
+    m(12, 3, 2, 3, { status: 'played', home_score: 0, away_score: 3 }),
+    m(13, 4, 2, 4, { status: 'forfeit', home_score: 3, away_score: 0, winner_entry_id: 2, loser_entry_id: 4 }),
+  ];
+  const table = calculateLeagueTable(entries, matches);
+  const byId = Object.fromEntries(table.map((row) => [row.entryId, row]));
+  assert.equal(byId[1].forfeits, 1); assert.equal(byId[2].forfeits, 0); assert.equal(byId[4].forfeits, 1);
+  assert.ok(byId[2].position < byId[1].position, 'C2 (no forfeits) above C1 (one forfeit), name order would say otherwise');
+  // The register can say who forfeited instead.
+  const fromRegister = calculateLeagueTable(entries, matches, { forfeitersByMatch: new Map([[11, [4]], [13, [4]]]) });
+  const reg = Object.fromEntries(fromRegister.map((row) => [row.entryId, row]));
+  assert.equal(reg[1].forfeits, 0); assert.equal(reg[4].forfeits, 2);
+  assert.ok(reg[1].position < reg[2].position);
+});
+
 test('qualification: top 8 through, 9 v 24 play-off, 25 v 56 Shield, rest out', () => {
   const table = clubs.map((club, i) => ({ entryId: club.id, position: i + 1 }));
   const q = leaguePhaseQualification(table);

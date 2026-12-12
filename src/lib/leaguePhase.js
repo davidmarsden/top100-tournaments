@@ -317,16 +317,25 @@ export function leagueOutcome(match) {
   };
 }
 
-// Tiebreakers: points, goal difference, goals scored, wins, then the total
-// points of the opponents played (as in the Champions League), then away
-// goals, then pot (lower first), then name.
-export function calculateLeagueTable(entries = [], matches = [], { split = DEFAULT_SPLIT } = {}) {
+// Clubs that forfeited a league match: both on a double forfeit, else the loser.
+export function leagueForfeiters(match) {
+  if (!(match.status === 'forfeit' || match.forfeit || match.walkover || match.decided_by === 'double_forfeit')) return [];
+  const outcome = leagueOutcome(match);
+  if (!outcome.counted) return [];
+  return [[outcome.homeId, outcome.home], [outcome.awayId, outcome.away]].filter(([, side]) => side.result === 'L').map(([id]) => id);
+}
+
+// Tiebreakers: points, goal difference, goals scored, fewer forfeits, wins,
+// then the total points of the opponents played (as in the Champions League),
+// then away goals, then pot (lower first), then name.
+// forfeitersByMatch (match id -> entry ids) overrides who forfeited, e.g. from the forfeits register.
+export function calculateLeagueTable(entries = [], matches = [], { split = DEFAULT_SPLIT, forfeitersByMatch = null } = {}) {
   const rows = new Map(entries.map((entry) => [entry.id, {
     entryId: entry.id,
     name: entry.name,
     managerName: entry.managerName || null,
     pot: Number(entry.pot ?? entry.division) || null,
-    played: 0, won: 0, drawn: 0, lost: 0, goalsFor: 0, goalsAgainst: 0, awayGoals: 0, points: 0,
+    played: 0, won: 0, drawn: 0, lost: 0, goalsFor: 0, goalsAgainst: 0, awayGoals: 0, points: 0, forfeits: 0,
     form: [],
     opponents: [],
   }]));
@@ -341,6 +350,8 @@ export function calculateLeagueTable(entries = [], matches = [], { split = DEFAU
     if (away) away.opponents.push(match.home_entry_id);
     const outcome = leagueOutcome(match);
     if (!outcome.counted) continue;
+    const forfeiters = forfeitersByMatch?.get(match.id) || leagueForfeiters(match);
+    for (const id of forfeiters) { const row = rows.get(id); if (row) row.forfeits += 1; }
     for (const [row, side, isAway] of [[home, outcome.home, false], [away, outcome.away, true]]) {
       if (!row) continue;
       row.played += 1;
@@ -362,6 +373,7 @@ export function calculateLeagueTable(entries = [], matches = [], { split = DEFAU
   list.sort((a, b) => b.points - a.points
     || b.goalDifference - a.goalDifference
     || b.goalsFor - a.goalsFor
+    || a.forfeits - b.forfeits
     || b.won - a.won
     || b.opponentPoints - a.opponentPoints
     || b.awayGoals - a.awayGoals
