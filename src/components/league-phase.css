@@ -148,3 +148,12 @@
 .wcc-arrangement-key .wcc-arrangement[aria-pressed='true'] { outline: 2px solid currentColor; outline-offset: 1px; }
 .wcc-arrangement.is-played { color: var(--wcc-ink); background: var(--wcc-surface-2); border-color: var(--wcc-line); }
 .wcc-arrangement.is-clear { color: var(--wcc-muted); background: transparent; border-color: transparent; text-decoration: underline; }
+
+/* ---- Forfeits ---- */
+.lt-forfeits { color: var(--wcc-muted); }
+.lt-forfeits.has-forfeits { color: var(--wcc-loss); font-weight: 800; }
+.wcc-note { margin: 8px 0 0; font-size: 0.82rem; color: var(--wcc-muted); }
+.wcc-fixture--forfeit { border-color: rgba(248, 113, 113, 0.5); }
+.wcc-fixture__team.is-forfeited { color: var(--wcc-loss); }
+.wcc-fixture__tag--forfeit { color: var(--wcc-loss); }
+.wcc-fair-play .forfeit-register-table { min-width: 640px; }
