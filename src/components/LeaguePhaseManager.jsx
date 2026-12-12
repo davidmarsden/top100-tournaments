@@ -274,7 +274,7 @@ export default function LeaguePhaseManager({ selectedTournament, onDataChanged }
     </section>
 
     <section className="league-step">
-      <header><span className="league-step__n">5</span><div><h3>Table</h3><p className="muted">Points, goal difference, goals, wins, then opponents' points. A forfeit is 3-0 to the club that tried; if neither did, 0-3 for both.</p></div></header>
+      <header><span className="league-step__n">5</span><div><h3>Table</h3><p className="muted">Points, goal difference, goals, fewer forfeits, wins, then opponents' points. A forfeit is 3-0 to the club that tried; if neither did, 0-3 for both.</p></div></header>
       <LeagueTable rows={table} compact potLabel={format.potLabel} cupName={format.cupName} />
     </section>
 
