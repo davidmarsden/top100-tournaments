@@ -14,7 +14,7 @@ function Form({ results = [] }) {
 }
 
 // One table of every club. Coloured edges show what each position leads to.
-export default function LeagueTable({ rows = [], compact = false, highlightIds = [], potFilter: initialPot = 'all', potLabel = 'Division', cupName = 'World Club Cup' }) {
+export default function LeagueTable({ rows = [], compact = false, highlightIds = [], potFilter: initialPot = 'all', potLabel = 'Division', cupName = 'World Club Cup', showForfeits = false }) {
   const [pot, setPot] = useState(initialPot);
   const [query, setQuery] = useState('');
   const highlighted = new Set(highlightIds);
@@ -50,6 +50,7 @@ export default function LeagueTable({ rows = [], compact = false, highlightIds =
           <th scope="col" title="Drawn" className="lt-wide">D</th>
           <th scope="col" title="Lost" className="lt-wide">L</th>
           <th scope="col" title="Goal difference">GD</th>
+          {showForfeits && <th scope="col" title="Matches forfeited" className="lt-forfeits">F</th>}
           <th scope="col" title="Points" className="lt-pts">Pts</th>
           {!compact && <th scope="col" className="lt-wide">Form</th>}
         </tr></thead>
@@ -66,6 +67,7 @@ export default function LeagueTable({ rows = [], compact = false, highlightIds =
               <td className="lt-wide">{row.drawn}</td>
               <td className="lt-wide">{row.lost}</td>
               <td>{row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}</td>
+              {showForfeits && <td className={row.forfeits ? 'lt-forfeits has-forfeits' : 'lt-forfeits'}>{row.forfeits || 0}</td>}
               <td className="lt-pts"><b>{row.points}</b></td>
               {!compact && <td className="lt-wide"><Form results={row.form} /></td>}
             </tr>;

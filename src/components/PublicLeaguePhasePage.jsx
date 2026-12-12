@@ -5,11 +5,12 @@ import {
 } from '../lib/leaguePhase.js';
 import { resolveTieWithFet } from '../lib/knockoutResolution.js';
 import LeagueTable from './LeagueTable.jsx';
+import ManagerForfeitRegister from './ManagerForfeitRegister.jsx';
 import { leagueFormat, leagueSplit } from '../lib/leagueFormats.js';
 import './league-phase.css';
 
 const ROUND_NAMES = { 'Play-off': 'Knockout play-off', R32: 'Last 32', R16: 'Last 16', QF: 'Quarter-finals', SF: 'Semi-finals', Final: 'Final' };
-const TABS = [['table', 'Table'], ['fixtures', 'Fixtures & results'], ['knockouts', 'Knockouts'], ['rules', 'How it works']];
+const TABS = [['table', 'Table'], ['fixtures', 'Fixtures & results'], ['knockouts', 'Knockouts'], ['fair-play', 'Fair Play'], ['rules', 'How it works']];
 
 // Arrangement badges on unplayed fixtures (league_phase_arrangement_status).
 const ARRANGEMENT = {
@@ -38,12 +39,23 @@ function formatDate(value) {
   return new Date(`${String(value).slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
+// A double forfeit (0–0, no winner) counts against both clubs.
+function isDoubleForfeit(match) {
+  return match.status === 'forfeit' && !match.winner_entry_id && Number(match.home_score) === 0 && Number(match.away_score) === 0;
+}
+
 function scoreText(match) {
-  if (match.status === 'forfeit' && !match.winner_entry_id && Number(match.home_score) === 0 && Number(match.away_score) === 0) return 'Void';
-  if (match.status === 'forfeit') return match.winner_entry_id === match.home_entry_id ? '3–0 w/o' : '0–3 w/o';
-  if (match.status === 'played' && match.home_score != null) return `${match.home_score}–${match.away_score}`;
+  if (match.status === 'forfeit' || (match.status === 'played' && match.home_score != null)) return `${match.home_score}–${match.away_score}`;
   if (match.status === 'postponed') return 'Moved';
   return null;
+}
+
+// Clubs that forfeited a match: the forfeits register when it has the match, else the loser.
+function forfeitingIds(match, recorded) {
+  if (match.status !== 'forfeit') return [];
+  if (recorded?.length) return recorded;
+  if (isDoubleForfeit(match)) return [match.home_entry_id, match.away_entry_id];
+  return [match.loser_entry_id || (Number(match.home_score) < Number(match.away_score) ? match.home_entry_id : match.away_entry_id)];
 }
 
 function initialTab() {
@@ -63,6 +75,7 @@ export default function PublicLeaguePhasePage({ tournamentId }) {
   const [statusFilter, setStatusFilter] = useState('');
   // Before the draw is published the entries are hidden: list the registered clubs instead.
   const [registered, setRegistered] = useState([]);
+  const [forfeits, setForfeits] = useState([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -80,6 +93,10 @@ export default function PublicLeaguePhasePage({ tournamentId }) {
       setTournament(t.data);
       setEntries((e.data || []).filter((row) => !row.withdrawn && !row.disqualified).map((row) => ({ id: row.id, name: row.teams?.name || 'TBC', managerName: row.managers?.display_name || row.managers?.name || null, pot: Number(row.pot) || null })));
       setMatches(m.data || []);
+      const ids = (m.data || []).filter((row) => row.status === 'forfeit').map((row) => row.id);
+      const f = ids.length ? await supabase.from('forfeits').select('match_id, forfeiting_entry_id').in('match_id', ids) : { data: [] };
+      if (cancelled) return;
+      setForfeits(f.error ? [] : f.data || []);
       setRegistered(r.error ? [] : r.data || []);
       setArrangement(new Map((a.error ? [] : a.data || []).map((row) => [row.match_id, row.arrangement_status || 'none'])));
       setStatus('');
@@ -93,7 +110,17 @@ export default function PublicLeaguePhasePage({ tournamentId }) {
   const league = useMemo(() => matches.filter((m) => m.stage === LEAGUE_STAGE), [matches]);
   const knockouts = useMemo(() => matches.filter((m) => m.stage === 'knockout'), [matches]);
   const format = leagueFormat(tournament);
-  const table = useMemo(() => calculateLeagueTable(entries, league, { split: leagueSplit(leagueFormat(tournament)) }), [entries, league, tournament]);
+  // Forfeiting clubs per match, from the register (tied to the manager responsible).
+  const forfeitersByMatch = useMemo(() => {
+    const recorded = new Map();
+    for (const row of forfeits) recorded.set(row.match_id, [...(recorded.get(row.match_id) || []), row.forfeiting_entry_id]);
+    return new Map(matches.filter((m) => m.status === 'forfeit').map((m) => [m.id, forfeitingIds(m, recorded.get(m.id))]));
+  }, [matches, forfeits]);
+  const table = useMemo(() => {
+    const count = new Map();
+    for (const m of league) for (const id of forfeitersByMatch.get(m.id) || []) count.set(id, (count.get(id) || 0) + 1);
+    return calculateLeagueTable(entries, league, { split: leagueSplit(leagueFormat(tournament)) }).map((row) => ({ ...row, forfeits: count.get(row.entryId) || 0 }));
+  }, [entries, league, tournament, forfeitersByMatch]);
   const matchdayTotal = Math.max(6, ...league.map((m) => matchdayOf(m) || 0));
   const latest = useMemo(() => latestPlayedMatchday(league), [league]);
   const matchdays = useMemo(() => [...new Set(league.map(matchdayOf).filter(Boolean))].sort((a, b) => a - b), [league]);
@@ -146,7 +173,7 @@ export default function PublicLeaguePhasePage({ tournamentId }) {
 
       {tab === 'table' && <section className="wcc-section" role="tabpanel">{!entries.length && registered.length
         ? <><h2>Registered clubs ({registered.length})</h2><p className="wcc-empty">The table starts when the draw is made. Every club entered, highest rated first:</p><div className="lt-scroll"><table className="lt-table"><thead><tr><th scope="col">#</th><th scope="col" className="lt-club">Club</th><th scope="col">Manager</th><th scope="col">Rating</th></tr></thead><tbody>{registered.map((row, index) => <tr key={row.entry_id}><td>{index + 1}</td><td className="lt-club">{row.club_name}</td><td>{row.manager_name || '—'}</td><td>{row.rating ?? '—'}</td></tr>)}</tbody></table></div></>
-        : <><h2>League stage table</h2><LeagueTable rows={table} potLabel={format.potLabel} cupName={format.cupName} /></>}</section>}
+        : <><h2>League stage table</h2><LeagueTable rows={table} potLabel={format.potLabel} cupName={format.cupName} showForfeits /><p className="wcc-note">F: matches forfeited. Forfeits stay with the manager responsible; see Fair Play.</p></>}</section>}
 
       {tab === 'fixtures' && <section className="wcc-section" role="tabpanel">
         <h2>{club ? `${byId.get(Number(club))?.name || 'Club'}: all fixtures` : `Matchday ${shownMatchday} · ${formatDate(dateOf(shownMatchday))}`}</h2>
@@ -175,11 +202,15 @@ export default function PublicLeaguePhasePage({ tournamentId }) {
               const winner = m.winner_entry_id ? byId.get(m.winner_entry_id) : null;
               const loser = winner && (winner.id === home?.id ? away : home);
               const upset = m.status === 'played' && winner && loser && Number(winner.pot) - Number(loser.pot) >= 2;
-              return <article key={m.id} className={upset ? 'wcc-fixture wcc-fixture--upset' : 'wcc-fixture'}>
-                <div className="wcc-fixture__team wcc-fixture__home">{home?.name}<small>{format.potTitle(home?.pot)}</small></div>
+              const forfeiters = forfeitersByMatch.get(m.id) || [];
+              const forfeited = (entry) => entry && forfeiters.includes(entry.id);
+              const forfeitNames = forfeiters.map((id) => byId.get(id)?.name).filter(Boolean);
+              return <article key={m.id} className={['wcc-fixture', upset ? 'wcc-fixture--upset' : '', forfeiters.length ? 'wcc-fixture--forfeit' : ''].join(' ').trim()}>
+                <div className={forfeited(home) ? 'wcc-fixture__team wcc-fixture__home is-forfeited' : 'wcc-fixture__team wcc-fixture__home'}>{home?.name}<small>{format.potTitle(home?.pot)}</small></div>
                 <div className={score ? 'wcc-fixture__score' : 'wcc-fixture__score is-pending'}>{score || 'v'}</div>
-                <div className="wcc-fixture__team">{away?.name}<small>{format.potTitle(away?.pot)}</small></div>
+                <div className={forfeited(away) ? 'wcc-fixture__team is-forfeited' : 'wcc-fixture__team'}>{away?.name}<small>{format.potTitle(away?.pot)}</small></div>
                 {upset && <div className="wcc-fixture__tag">Giant-killing</div>}
+                {forfeiters.length > 0 && <div className="wcc-fixture__tag wcc-fixture__tag--forfeit">Forfeited{forfeitNames.length ? ` by ${forfeitNames.join(' and ')}` : ''}</div>}
                 {club && <div className="wcc-fixture__when">MD{matchdayOf(m)} · {formatDate(m.fixture_date)}</div>}
                 {!isPlayed(m) && arrangement.has(m.id) && <div className={`wcc-arrangement ${ARRANGEMENT[arrangement.get(m.id)]?.[1] || 'is-none'}`}>{ARRANGEMENT[arrangement.get(m.id)]?.[0] || 'Not arranged yet'}</div>}
               </article>;
@@ -202,12 +233,16 @@ export default function PublicLeaguePhasePage({ tournamentId }) {
                   const second = byId.get(legs[0]?.away_entry_id);
                   return <article key={order} className="wcc-tie">
                     <div className="wcc-tie__teams"><span className={result.winnerId && result.winnerId === first?.id ? 'is-winner' : ''}>{first?.name || legs[0]?.home_placeholder || 'TBC'}</span><span className={result.winnerId && result.winnerId === second?.id ? 'is-winner' : ''}>{second?.name || legs[0]?.away_placeholder || 'TBC'}</span></div>
-                    <div className="wcc-tie__legs">{legs.map((leg) => <span key={leg.id}>Leg {leg.leg} ({formatDate(leg.fixture_date)}): {scoreText(leg) || 'to play'}{leg.decided_by === 'fictional_extra_time' ? ' after FET' : ''}. </span>)}{result.reason === 'fet_required' ? 'Level: decided by Fictional Extra Time.' : ''}</div>
+                    <div className="wcc-tie__legs">{legs.map((leg) => <span key={leg.id}>Leg {leg.leg} ({formatDate(leg.fixture_date)}): {scoreText(leg) || 'to play'}{leg.status === 'forfeit' ? ' (forfeited)' : ''}{leg.decided_by === 'fictional_extra_time' ? ' after FET' : ''}. </span>)}{result.reason === 'fet_required' ? 'Level: decided by Fictional Extra Time.' : ''}</div>
                   </article>;
                 })}</div>
               </div>;
             })}
           </div>)}
+      </section>}
+
+      {tab === 'fair-play' && <section className="wcc-section wcc-fair-play" role="tabpanel">
+        <ManagerForfeitRegister tournamentId={tournamentId} variant="league" />
       </section>}
 
       {tab === 'rules' && <section className="wcc-section wcc-rules" role="tabpanel">
