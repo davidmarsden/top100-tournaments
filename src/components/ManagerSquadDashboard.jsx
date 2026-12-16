@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { hasSupabaseConfig, supabase } from '../lib/supabaseClient';
+import SquadBreachReportForm from './SquadBreachReportForm.jsx';
+import SquadsAtLimitTable from './SquadsAtLimitTable.jsx';
+import TransferBansCard, { useTransferBans } from './TransferBansCard.jsx';
 
 function money(value) {
   if (!hasNumber(value)) return '—';
@@ -64,10 +67,25 @@ export default function ManagerSquadDashboard() {
   const [dashboard, setDashboard] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  // Every club over the limit, for all signed-in managers (public_squads_at_limit):
+  // null while loading; an error is shown as an error, never as an empty list.
+  const [squadsAtLimit, setSquadsAtLimit] = useState(null);
+  const [squadsError, setSquadsError] = useState('');
+  const { bans, error: bansError } = useTransferBans(hasSupabaseConfig);
+
+  async function loadSquadsAtLimit() {
+    if (!hasSupabaseConfig || !supabase) return;
+    setSquadsAtLimit(null);
+    setSquadsError('');
+    const { data, error: rpcError } = await supabase.rpc('public_squads_at_limit', { p_world_slug: 'top-100' });
+    if (rpcError) setSquadsError(rpcError.message || 'Could not load the squads at or over the limit.');
+    else setSquadsAtLimit(Array.isArray(data) ? data : []);
+  }
 
   async function loadDashboard() {
     setLoading(true);
     setError('');
+    loadSquadsAtLimit();
     try {
       if (!hasSupabaseConfig || !supabase) throw new Error('Supabase is not connected.');
       const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
@@ -76,7 +94,11 @@ export default function ManagerSquadDashboard() {
         setDashboard(null);
         return;
       }
-      const { data, error: rpcError } = await supabase.rpc('get_my_soccer_manager_dashboard');
+      // ?world=<game world id> shows that world's club (My Matches links pass the world it shows).
+      const worldId = Number(new URLSearchParams(window.location.search).get('world'));
+      const { data, error: rpcError } = Number.isInteger(worldId) && worldId > 0
+        ? await supabase.rpc('get_my_soccer_manager_dashboard_for_world', { target_game_world_id: worldId })
+        : await supabase.rpc('get_my_soccer_manager_dashboard');
       if (rpcError) throw rpcError;
       setDashboard(data || null);
     } catch (loadError) {
@@ -242,21 +264,21 @@ export default function ManagerSquadDashboard() {
 
     <section className="card portal-panel">
       <div className="card-header"><p className="eyebrow">Player Lab · v1</p><h2>Player Intelligence</h2></div>
-      <p className="muted">Current-season output compared with each player's archived career baseline. These are descriptive signals, not automatic selection recommendations.</p>
+      <p className="muted">This season's average performance compared with each player's previous club seasons in this game world (weighted by appearances). A player shows up here once their club history is in Top 100's records. These are descriptive signals, not automatic selection recommendations.</p>
       <div className="squad-standing-grid">
-        <span><strong>{intelligence.withCareer}</strong> career baselines</span>
+        <span><strong>{intelligence.withCareer}</strong> club history baselines</span>
         <span><strong>{intelligence.outperforming.length}</strong> strongest positive deltas</span>
         <span><strong>{intelligence.ratingMoverCount}</strong> recent rating movers</span>
         <span><strong>{intelligence.listed.length}</strong> transfer listed</span>
       </div>
       <div className="portal-grid">
         <article>
-          <h3>Above career level</h3>
-          {intelligence.outperforming.length ? <div className="squad-list">{intelligence.outperforming.map(({ player, delta }) => <div className="squad-list-row" key={player.id}><div><strong>{playerName(player)}</strong><span>{mainPosition(player)} · current {number(player.averagePerformance, 2)} · career {number(player.careerAveragePerformance, 2)}</span></div><b>{signed(delta)}</b></div>)}</div> : <p className="muted">No comparable positive performance deltas yet.</p>}
+          <h3>Above previous seasons</h3>
+          {intelligence.outperforming.length ? <div className="squad-list">{intelligence.outperforming.map(({ player, delta }) => <div className="squad-list-row" key={player.id}><div><strong>{playerName(player)}</strong><span>{mainPosition(player)} · current {number(player.averagePerformance, 2)} · previous {number(player.careerAveragePerformance, 2)} over {player.careerAppearances} apps</span></div><b>{signed(delta)}</b></div>)}</div> : <p className="muted">No comparable positive performance deltas yet.</p>}
         </article>
         <article>
-          <h3>Below career level</h3>
-          {intelligence.underperforming.length ? <div className="squad-list">{intelligence.underperforming.map(({ player, delta }) => <div className="squad-list-row" key={player.id}><div><strong>{playerName(player)}</strong><span>{mainPosition(player)} · current {number(player.averagePerformance, 2)} · career {number(player.careerAveragePerformance, 2)}</span></div><b>{signed(delta)}</b></div>)}</div> : <p className="muted">No comparable negative performance deltas yet.</p>}
+          <h3>Below previous seasons</h3>
+          {intelligence.underperforming.length ? <div className="squad-list">{intelligence.underperforming.map(({ player, delta }) => <div className="squad-list-row" key={player.id}><div><strong>{playerName(player)}</strong><span>{mainPosition(player)} · current {number(player.averagePerformance, 2)} · previous {number(player.careerAveragePerformance, 2)} over {player.careerAppearances} apps</span></div><b>{signed(delta)}</b></div>)}</div> : <p className="muted">No comparable negative performance deltas yet.</p>}
         </article>
       </div>
       <div className="portal-grid">
@@ -284,6 +306,22 @@ export default function ManagerSquadDashboard() {
     <section className="card portal-panel">
       <div className="card-header"><p className="eyebrow">Market</p><h2>Transfers involving {dashboard.teamName}</h2></div>
       {transfers.length ? <div className="squad-list">{transfers.map((transfer) => <div className="squad-list-row transfer-row" key={transfer.id}><div><strong><span className={`transfer-direction ${transfer.direction}`}>{transfer.direction === 'in' ? 'IN' : 'OUT'}</span> {transfer.playerName}</strong><span>{transfer.rating ?? '—'} · {transfer.position || '—'} · {transfer.counterpartyClubName || 'Unknown club'}{transfer.counterpartyIsTop100 ? ' · Top 100' : ' · external club'}</span></div><div className="transfer-money"><b>{money(transfer.amount)}</b><span>{transfer.acceptedDate || 'Date unknown'}{transfer.turn ? ` · turn ${transfer.turn}` : ''}</span></div></div>)}</div> : <p className="muted">No archived transfers involving this club yet.</p>}
+    </section>
+
+    <TransferBansCard bans={bans} error={bansError} />
+
+    <section className="card portal-panel">
+      <div className="card-header"><p className="eyebrow">Rule 4.1</p><h2>Squads over the limit{squadsAtLimit ? ` (${squadsAtLimit.length})` : ''}</h2></div>
+      <p className="muted">Every Top 100 club with more than 50 players, from its latest synced squad, and the date it was read.</p>
+      {squadsError ? <p className="status">Couldn’t load this list: {squadsError}</p>
+        : squadsAtLimit ? <SquadsAtLimitTable squads={squadsAtLimit} emptyText="No squad is over the limit." />
+          : <p className="muted">Loading…</p>}
+    </section>
+
+    <section className="card portal-panel">
+      <div className="card-header"><p className="eyebrow">Rule 4.1</p><h2>Report a squad over 50</h2></div>
+      <p className="muted">Seen a Top 100 club with more than 50 players? Tell the admin team here. They check every report, and the club's manager hears about it only if they uphold it.</p>
+      <SquadBreachReportForm />
     </section>
   </main>;
 }

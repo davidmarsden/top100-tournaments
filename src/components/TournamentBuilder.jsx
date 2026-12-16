@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { isKnockoutOnly } from '../context/TournamentProvider.jsx';
+import { isKnockoutOnly, isLeaguePhase } from '../context/TournamentProvider.jsx';
 import { supabase } from '../lib/supabaseClient';
 
 const groupSteps = [
@@ -22,10 +22,24 @@ const knockoutSteps = [
   ['complete', 'Complete'],
 ];
 
+// League-phase tournaments (World Club Cup, Youth Cup): pots and the league draw
+// replace groups and group fixtures; everything is done in League Stage.
+const leagueSteps = [
+  ['registration', 'Registration'],
+  ['entrants', 'Entrants'],
+  ['league', 'League stage draw'],
+  ['results', 'League results'],
+  ['knockout', 'Knockout'],
+  ['publish', 'Publish'],
+  ['complete', 'Complete'],
+];
+
 const OPEN_RESULT_STATUSES = ['pending_confirmation', 'disputed', 'pending_admin_check', 'opponent_confirmed', 'appealed'];
 
+// A voided fixture (for example the tie after a double forfeit) is resolved and
+// must not hold the builder on "Enter results".
 function isPlayed(match) {
-  return match.status === 'played' || match.status === 'forfeit';
+  return match.status === 'played' || match.status === 'forfeit' || match.status === 'voided';
 }
 
 function roundRobinRounds(entries) {
@@ -92,7 +106,8 @@ export default function TournamentBuilder({ selectedTournament, preview, buildPr
   const [loading, setLoading] = useState(false);
   const tournamentId = selectedTournament?.id;
   const knockoutOnly = isKnockoutOnly(selectedTournament);
-  const steps = knockoutOnly ? knockoutSteps : groupSteps;
+  const leaguePhase = isLeaguePhase(selectedTournament);
+  const steps = knockoutOnly ? knockoutSteps : leaguePhase ? leagueSteps : groupSteps;
 
   useEffect(() => {
     if (tournamentId) loadSummary();
@@ -110,6 +125,13 @@ export default function TournamentBuilder({ selectedTournament, preview, buildPr
       if (!['completed', 'archived'].includes(String(selectedTournament?.status || '').toLowerCase())) return 'complete';
       return 'complete';
     }
+    if (leaguePhase) {
+      if (summary.leagueMatches === 0) return 'league';
+      if (summary.leaguePlayed < summary.leagueMatches) return 'results';
+      if (summary.knockoutMatches === 0 || !summary.finalComplete) return summary.knockoutPlayed < summary.knockoutMatches ? 'results' : 'knockout';
+      if (!selectedTournament?.is_public) return 'publish';
+      return 'complete';
+    }
     if (summary.groups === 0) return 'groups';
     if (summary.groupMatches === 0) return 'fixtures';
     if (summary.groupPlayed < summary.groupMatches) return 'results';
@@ -118,7 +140,7 @@ export default function TournamentBuilder({ selectedTournament, preview, buildPr
     if (!selectedTournament?.is_public) return 'publish';
     if (!['completed', 'archived'].includes(String(selectedTournament?.status || '').toLowerCase())) return 'complete';
     return 'complete';
-  }, [summary, selectedTournament, knockoutOnly]);
+  }, [summary, selectedTournament, knockoutOnly, leaguePhase]);
 
   async function loadSummary() {
     if (!tournamentId) return;
@@ -126,7 +148,7 @@ export default function TournamentBuilder({ selectedTournament, preview, buildPr
     const [entriesResult, groupsResult, matchesResult, registrationsResult, submissionsResult] = await Promise.all([
       supabase.from('tournament_entries').select('id', { count: 'exact', head: true }).eq('tournament_id', tournamentId),
       supabase.from('groups').select('id', { count: 'exact', head: true }).eq('tournament_id', tournamentId),
-      supabase.from('matches').select('id, stage, round, status, winner_entry_id').eq('tournament_id', tournamentId),
+      supabase.from('matches').select('id, stage, bracket, round, status, winner_entry_id').eq('tournament_id', tournamentId),
       supabase.from('tournament_registrations').select('id, status, promoted_entry_id').eq('tournament_id', tournamentId),
       supabase.from('manager_result_submissions').select('match_id, status'),
     ]);
@@ -138,6 +160,7 @@ export default function TournamentBuilder({ selectedTournament, preview, buildPr
     }
     const matches = matchesResult.data || [];
     const groupMatches = matches.filter((match) => match.stage === 'group');
+    const leagueMatches = matches.filter((match) => match.stage === 'league');
     const knockoutMatches = matches.filter((match) => match.stage === 'knockout');
     const finalMatches = knockoutMatches.filter((match) => match.round === 'Final');
     const finalMatchIds = new Set(finalMatches.map((match) => match.id));
@@ -150,6 +173,11 @@ export default function TournamentBuilder({ selectedTournament, preview, buildPr
       groups: groupsResult.count || 0,
       groupMatches: groupMatches.length,
       groupPlayed: groupMatches.filter(isPlayed).length,
+      leagueMatches: leagueMatches.length,
+      leaguePlayed: leagueMatches.filter(isPlayed).length,
+      // The Cup last 16 (league 1-8 v play-off winners) is built in League Stage, not Knockout.
+      cupPlayoffBuilt: knockoutMatches.some((match) => match.bracket === 'Cup' && match.round === 'Play-off'),
+      cupR16Built: knockoutMatches.some((match) => match.bracket === 'Cup' && match.round === 'R16'),
       knockoutMatches: knockoutMatches.length,
       knockoutPlayed: knockoutMatches.filter(isPlayed).length,
       finalUnderReview,
@@ -234,17 +262,12 @@ export default function TournamentBuilder({ selectedTournament, preview, buildPr
   }
 
   async function markCompleted() {
-    if (!window.confirm(`Mark ${selectedTournament.name} completed? This will switch it to archive presentation automatically.`)) return;
+    if (!window.confirm(`Archive ${selectedTournament.name}? This records the winners and runners-up, saves a full snapshot and switches the public page to its archive view.`)) return;
     setLoading(true);
-    const { error } = await supabase.from('tournaments').update({
-      status: 'completed',
-      archived_at: new Date().toISOString(),
-      archive_quality: 'complete',
-      is_public: true,
-    }).eq('id', tournamentId);
-    if (error) setStatus('Could not complete tournament: ' + error.message);
+    const { data, error } = await supabase.rpc('archive_tournament', { p_tournament_id: tournamentId, p_force: false });
+    if (error) setStatus('Could not archive tournament: ' + error.message + ' Open Season Close for the full checklist.');
     else {
-      setStatus('Tournament completed and archive view activated.');
+      setStatus(`Tournament archived with ${(data?.honours || []).length} honours. Run the prize draw from Season Close.`);
       await onRefresh?.();
       await loadSummary();
     }
@@ -254,6 +277,16 @@ export default function TournamentBuilder({ selectedTournament, preview, buildPr
   function actionFor(step) {
     if (step === 'registration') return { label: 'Manage registrations', action: () => onNavigate('Registration') };
     if (step === 'entrants') return { label: 'Review entrants', action: () => onNavigate('Entrants') };
+    if (step === 'league') return { label: 'Set pots and make the league draw', action: () => onNavigate('League Stage') };
+    if (leaguePhase && step === 'results') return summary?.leaguePlayed < summary?.leagueMatches
+      ? { label: 'Follow league results', action: () => onNavigate('League Stage') }
+      // Results is scoped to league fixtures for these tournaments; knockout scores are entered in Knockout.
+      : { label: 'Enter knockout results', action: () => onNavigate('Knockout') };
+    if (leaguePhase && step === 'knockout') {
+      if (!summary?.knockoutMatches) return { label: 'Build the play-off and Shield last 32 in League Stage', action: () => onNavigate('League Stage') };
+      if (summary.cupPlayoffBuilt && !summary.cupR16Built) return { label: 'Build the Cup last 16 in League Stage', action: () => onNavigate('League Stage') };
+      return { label: 'Generate the next knockout round', action: () => onNavigate('Knockout') };
+    }
     if (step === 'groups') return preview?.groups?.length
       ? { label: 'Review generated groups', action: () => onNavigate('Groups') }
       : { label: 'Generate groups', action: generateGroupPreview };
@@ -261,6 +294,7 @@ export default function TournamentBuilder({ selectedTournament, preview, buildPr
     if (step === 'results') return { label: knockoutOnly && summary?.finalUnderReview ? 'Review Final result' : knockoutOnly ? 'Enter knockout results' : 'Enter results', action: () => onNavigate('Results') };
     if (step === 'knockout') return { label: knockoutOnly ? (summary?.knockoutMatches ? 'Generate next knockout round' : 'Open seeded knockout draw') : 'Generate knockout', action: () => onNavigate('Knockout') };
     if (step === 'publish') return { label: 'Open public page settings', action: () => onNavigate('Public Page') };
+    if (['completed', 'archived'].includes(String(selectedTournament?.status || '').toLowerCase())) return { label: 'Open Season Close', action: () => onNavigate('Season Close') };
     return { label: 'Complete and archive', action: markCompleted };
   }
 
@@ -284,7 +318,11 @@ export default function TournamentBuilder({ selectedTournament, preview, buildPr
       <p className="muted">{knockoutOnly ? 'This tournament skips groups and tables. Once the entrant list is final, the builder moves straight to the seeded knockout draw and keeps returning there between completed rounds until the Final is finished and its result is clear of review.' : 'The builder reads the saved tournament data and takes you to the next unfinished stage.'}</p>
       {summary && <div className="overview-metrics compact-metrics">
         <article><span>Entrants</span><strong>{summary.entries}/{summary.maxEntries || 'TBC'}</strong></article>
-        {knockoutOnly ? <>
+        {leaguePhase ? <>
+          <article><span>Format</span><strong>League phase</strong></article>
+          <article><span>League results</span><strong>{summary.leaguePlayed}/{summary.leagueMatches}</strong></article>
+          <article><span>Knockout results</span><strong>{summary.knockoutPlayed}/{summary.knockoutMatches}</strong></article>
+        </> : knockoutOnly ? <>
           <article><span>Format</span><strong>Knockout only</strong></article>
           <article><span>Knockout field</span><strong>{summary.knockoutTeams || 'TBC'}</strong></article>
           <article><span>Knockout results</span><strong>{summary.knockoutPlayed}/{summary.knockoutMatches}</strong></article>

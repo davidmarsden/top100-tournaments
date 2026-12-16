@@ -16,7 +16,10 @@ function formatDate(value) {
   return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-export default function ManagerForfeitRegister({ selectedTournament, tournamentId: suppliedTournamentId, admin = false }) {
+// variant 'league': league-phase tournaments (World Club Cup, Youth Cup). No group stage, so the
+// table is manager, club, forfeits, prize draw and the matches themselves, shown openly.
+export default function ManagerForfeitRegister({ selectedTournament, tournamentId: suppliedTournamentId, admin = false, variant = 'groups' }) {
+  const league = variant === 'league';
   const tournamentId = suppliedTournamentId || selectedTournament?.id;
   const [entries, setEntries] = useState([]);
   const [matches, setMatches] = useState([]);
@@ -24,9 +27,9 @@ export default function ManagerForfeitRegister({ selectedTournament, tournamentI
   const [managerProfiles, setManagerProfiles] = useState([]);
   const [status, setStatus] = useState('Loading manager forfeit register...');
   const [loading, setLoading] = useState(false);
-  const [expanded, setExpanded] = useState(admin);
+  const [expanded, setExpanded] = useState(admin || league);
 
-  useEffect(() => { setExpanded(admin); }, [tournamentId, admin]);
+  useEffect(() => { setExpanded(admin || league); }, [tournamentId, admin, league]);
 
   useEffect(() => {
     if (!hasSupabaseConfig || !supabase || !tournamentId) return undefined;
@@ -96,6 +99,13 @@ export default function ManagerForfeitRegister({ selectedTournament, tournamentI
   const rows = useMemo(() => {
     const matchesById = new Map(matches.map((match) => [match.id, match]));
     const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
+    const describe = (record) => {
+      const match = record.match;
+      if (!match) return record.reason || 'Forfeit recorded';
+      const opponentId = match.home_entry_id === record.forfeiting_entry_id ? match.away_entry_id : match.home_entry_id;
+      const venue = match.home_entry_id === record.forfeiting_entry_id ? 'v' : 'at';
+      return `${match.round || 'Match'} ${venue} ${teamName(entriesById.get(opponentId))}`;
+    };
     const currentEntryByManager = new Map(entries.filter((entry) => entry.manager_id).map((entry) => [entry.manager_id, entry]));
     const profilesById = new Map(managerProfiles.map((manager) => [manager.id, manager]));
     const grouped = new Map();
@@ -105,7 +115,8 @@ export default function ManagerForfeitRegister({ selectedTournament, tournamentI
       const managerId = forfeit.manager_id || historicalEntry?.manager_id;
       if (!managerId) return;
       if (!grouped.has(managerId)) grouped.set(managerId, []);
-      grouped.get(managerId).push({ ...forfeit, match: matchesById.get(forfeit.match_id), historicalEntry });
+      const record = { ...forfeit, match: matchesById.get(forfeit.match_id), historicalEntry };
+      grouped.get(managerId).push({ ...record, label: describe(record) });
     });
 
     return [...grouped.entries()].map(([managerId, records]) => {
@@ -141,15 +152,16 @@ export default function ManagerForfeitRegister({ selectedTournament, tournamentI
         </div>
         <div className="button-row">
           {admin && <button type="button" className="secondary" onClick={loadData} disabled={loading}>Reload register</button>}
-          <button type="button" className="collapse-toggle" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>{expanded ? '− Hide' : '+ Show'}</button>
+          {!league && <button type="button" className="collapse-toggle" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>{expanded ? '− Hide' : '+ Show'}</button>}
         </div>
       </div>
       {expanded && <>
         <p className="muted">Forfeits stay with the responsible manager. The club keeps the forfeited match result, while a replacement manager starts with their own disciplinary record. Any manager who forfeits a match is ineligible for the end-of-season prize draw.</p>
         {status && <p className="status">{status}</p>}
         {!status && rows.length === 0 && <p className="muted">No manager forfeits have been recorded.</p>}
-        {rows.length > 0 && <div className="standings-wrap"><table className="standings-table forfeit-register-table"><thead><tr><th>Manager</th><th>Current club</th><th>Group</th><th>Group F</th><th>Total F</th><th>Knockout</th><th>Prize draw</th>{admin && <th>Details</th>}</tr></thead><tbody>{rows.map((row) => <tr key={row.managerId} className={row.knockoutIneligible ? 'forfeit-ineligible-row' : row.groupForfeits === 2 ? 'forfeit-warning-row' : ''}><td><strong>{row.managerName}</strong></td><td>{row.currentClub}</td><td>{row.groupCode}</td><td><strong>{row.groupForfeits}</strong></td><td>{row.totalForfeits}</td><td>{row.knockoutIneligible ? <span className="eligibility-pill ineligible">Ineligible</span> : row.groupForfeits === 2 ? <span className="eligibility-pill warning">Warning</span> : <span className="eligibility-pill eligible">Eligible</span>}</td><td>{row.prizeDrawExcluded ? <span className="eligibility-pill ineligible">Excluded</span> : <span className="eligibility-pill eligible">Eligible</span>}</td>{admin && <td><details><summary>{row.records.length} fixture{row.records.length === 1 ? '' : 's'}</summary><ul className="forfeit-detail-list">{row.records.map((record) => <li key={record.id}><strong>{record.match?.stage === 'group' ? 'Group stage' : 'Knockout'} · {record.match?.round || 'Round'}</strong><span>{formatDate(record.match?.fixture_date || record.created_at)} · {record.reason || 'Forfeit recorded'}{record.affects_prize_draw === false ? ' · prize-draw exception' : ''}</span></li>)}</ul></details></td>}</tr>)}</tbody></table></div>}
-        <p className="muted register-note">Three or more group-stage forfeits make the manager ineligible for the knockout draw. Any forfeit affecting the prize draw excludes that manager from the end-of-season free-player-pick draw.</p>
+        {rows.length > 0 && league && <div className="standings-wrap"><table className="standings-table forfeit-register-table"><thead><tr><th>Manager</th><th>Club</th><th>Forfeits</th><th>Matches</th><th>Prize draw</th></tr></thead><tbody>{rows.map((row) => <tr key={row.managerId}><td><strong>{row.managerName}</strong></td><td>{row.currentClub}</td><td><strong>{row.totalForfeits}</strong></td><td><ul className="forfeit-detail-list">{row.records.map((record) => <li key={record.id}><strong>{record.label}</strong><span>{record.reason || 'Forfeit recorded'}{record.affects_prize_draw === false ? ' · prize-draw exception' : ''}</span></li>)}</ul></td><td>{row.prizeDrawExcluded ? <span className="eligibility-pill ineligible">Excluded</span> : <span className="eligibility-pill eligible">Eligible</span>}</td></tr>)}</tbody></table></div>}
+        {rows.length > 0 && !league && <div className="standings-wrap"><table className="standings-table forfeit-register-table"><thead><tr><th>Manager</th><th>Current club</th><th>Group</th><th>Group F</th><th>Total F</th><th>Knockout</th><th>Prize draw</th>{admin && <th>Details</th>}</tr></thead><tbody>{rows.map((row) => <tr key={row.managerId} className={row.knockoutIneligible ? 'forfeit-ineligible-row' : row.groupForfeits === 2 ? 'forfeit-warning-row' : ''}><td><strong>{row.managerName}</strong></td><td>{row.currentClub}</td><td>{row.groupCode}</td><td><strong>{row.groupForfeits}</strong></td><td>{row.totalForfeits}</td><td>{row.knockoutIneligible ? <span className="eligibility-pill ineligible">Ineligible</span> : row.groupForfeits === 2 ? <span className="eligibility-pill warning">Warning</span> : <span className="eligibility-pill eligible">Eligible</span>}</td><td>{row.prizeDrawExcluded ? <span className="eligibility-pill ineligible">Excluded</span> : <span className="eligibility-pill eligible">Eligible</span>}</td>{admin && <td><details><summary>{row.records.length} fixture{row.records.length === 1 ? '' : 's'}</summary><ul className="forfeit-detail-list">{row.records.map((record) => <li key={record.id}><strong>{record.match?.stage === 'group' ? 'Group stage' : 'Knockout'} · {record.match?.round || 'Round'}</strong><span>{formatDate(record.match?.fixture_date || record.created_at)} · {record.reason || 'Forfeit recorded'}{record.affects_prize_draw === false ? ' · prize-draw exception' : ''}</span></li>)}</ul></details></td>}</tr>)}</tbody></table></div>}
+        {league ? <p className="muted register-note">Any forfeit excludes the manager from the end-of-season free-player-pick prize draw.</p> : <p className="muted register-note">Three or more group-stage forfeits make the manager ineligible for the knockout draw. Any forfeit affecting the prize draw excludes that manager from the end-of-season free-player-pick draw.</p>}
       </>}
     </div>
   );

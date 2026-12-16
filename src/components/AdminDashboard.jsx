@@ -6,32 +6,45 @@ import FixturesManager from './FixturesManager.jsx';
 import GroupsApproval from './GroupsApproval.jsx';
 import KnockoutManager from './KnockoutManager.jsx';
 import KnockoutOnlyManager from './KnockoutOnlyManager.jsx';
+import LeaguePhaseManager from './LeaguePhaseManager.jsx';
 import ManagerForfeitRegister from './ManagerForfeitRegister.jsx';
 import ProgressBar, { isStepDone } from './ProgressBar.jsx';
 import PublicPageManager from './PublicPageManager.jsx';
 import RegistrationManager from './RegistrationManager.jsx';
 import ReportsExportsManager from './ReportsExportsManager.jsx';
 import ResultsTestControls from './ResultsTestControls.jsx';
+import SeasonCloseManager from './SeasonCloseManager.jsx';
 import TablesManager from './TablesManager.jsx';
 import TournamentBuilder from './TournamentBuilder.jsx';
 import TournamentCreateForm from './TournamentCreateForm.jsx';
 import TournamentFormatManager from './TournamentFormatManager.jsx';
 import TournamentOrganisersManager from './TournamentOrganisersManager.jsx';
 import { useAdminAuth } from './AdminGate.jsx';
-import { isKnockoutOnly, isPlaceholderArchive, normalStatus, useTournament } from '../context/TournamentProvider.jsx';
+import { isKnockoutOnly, isLeaguePhase, isPlaceholderArchive, normalStatus, useTournament } from '../context/TournamentProvider.jsx';
 import { publicTournamentPath } from '../lib/tournamentSlugs';
 import { deleteTournamentsOnServer } from '../lib/deleteTournaments.js';
 import { supabase } from '../lib/supabaseClient';
 
-const platformModules = ['Overview', 'Organisers', 'Registration', 'Format', 'Entrants', 'Groups', 'Fixtures', 'Result Approvals', 'Results', 'Tables', 'Forfeits', 'Knockout', 'Reports & Exports', 'Challonge', 'Public Page'];
-const organiserModules = ['Overview', 'Registration', 'Format', 'Entrants', 'Groups', 'Fixtures', 'Results', 'Tables', 'Forfeits', 'Knockout', 'Reports & Exports', 'Public Page'];
-const assistantModules = ['Overview', 'Fixtures', 'Results', 'Tables', 'Forfeits', 'Reports & Exports'];
+const platformModules = ['Overview', 'Organisers', 'Registration', 'Format', 'Entrants', 'League Stage', 'Groups', 'Fixtures', 'Result Approvals', 'Results', 'Tables', 'Forfeits', 'Knockout', 'Season Close', 'Reports & Exports', 'Challonge', 'Public Page'];
+const organiserModules = ['Overview', 'Registration', 'Format', 'Entrants', 'League Stage', 'Groups', 'Fixtures', 'Results', 'Tables', 'Forfeits', 'Knockout', 'Season Close', 'Reports & Exports', 'Public Page'];
+const assistantModules = ['Overview', 'League Stage', 'Fixtures', 'Results', 'Tables', 'Forfeits', 'Reports & Exports'];
+// Sidebar sections, in workflow order. Modules a role cannot use are dropped.
+const moduleSections = [
+  ['Tournament', 'Setup', ['Overview', 'Organisers', 'Registration', 'Format', 'Entrants']],
+  ['Draw', 'Setup', ['League Stage', 'Groups', 'Knockout']],
+  ['Matchday', 'Matchday', ['Fixtures', 'Results', 'Result Approvals', 'Tables']],
+  ['Discipline', 'Matchday', ['Forfeits']],
+  ['Season close & publishing', 'Publish', ['Season Close', 'Reports & Exports', 'Public Page', 'Challonge']],
+];
+
 const standardWorkflowSteps = ['Tournament', 'Registration', 'Format', 'Entrants', 'Groups', 'Fixtures', 'Results', 'Tables', 'Knockout', 'Publish', 'Archive'];
 const knockoutWorkflowSteps = ['Tournament', 'Registration', 'Format', 'Entrants', 'Knockout', 'Fixtures', 'Results', 'Publish', 'Archive'];
 
 function modulesForTournament(tournament, role, isGlobalAdmin) {
   const base = isGlobalAdmin ? platformModules : role === 'organiser' ? organiserModules : assistantModules;
-  return isKnockoutOnly(tournament) ? base.filter((module) => !['Groups', 'Tables'].includes(module)) : base;
+  if (isLeaguePhase(tournament)) return base.filter((module) => !['Registration', 'Format', 'Groups', 'Tables'].includes(module));
+  const withoutLeague = base.filter((module) => module !== 'League Stage');
+  return isKnockoutOnly(tournament) ? withoutLeague.filter((module) => !['Groups', 'Tables'].includes(module)) : withoutLeague;
 }
 
 export default function AdminDashboard() {
@@ -65,7 +78,7 @@ export default function AdminDashboard() {
     <ProgressBar selectedTournament={scopedTournament} preview={preview} progressStats={progressStats} onJump={(module) => modules.includes(module) && setActiveModule(module)} />
     {!canUseDatabase && <section className="warning-card"><strong>Supabase is not connected yet.</strong><span>Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in Netlify environment variables.</span></section>}
     <section className="dashboard-layout">
-      <aside className="sidebar card"><p className="eyebrow">Modules</p>{modules.map((module) => <button key={module} type="button" className={activeModule === module ? 'nav-pill active' : 'nav-pill'} onClick={() => setActiveModule(module)}>{module}</button>)}</aside>
+      <aside className="sidebar card admin-module-nav" aria-label="Tournament modules">{moduleSections.map(([section, colourGroup, items]) => { const visible = items.filter((module) => modules.includes(module)); if (!visible.length) return null; return <div className="admin-module-group" key={section}><p className="eyebrow">{section}</p>{visible.map((module) => <button key={module} type="button" data-module={module} data-admin-group={colourGroup} className={activeModule === module ? 'nav-pill active' : 'nav-pill'} aria-current={activeModule === module ? 'page' : undefined} onClick={() => setActiveModule(module)}>{module === 'Forfeits' ? 'Fair Play' : module}</button>)}</div>; })}</aside>
       <section className="workspace">
         {isGlobalAdmin ? <section className="grid two-columns compact"><TournamentCreateForm onDemoPreview={onDemoPreview} /><WorkflowCard selectedTournament={scopedTournament} preview={preview} progressStats={progressStats} /></section> : <section className="grid two-columns compact"><section className="card"><div className="card-header"><p className="eyebrow">Access scope</p><h2>{scopedTournament?.name}</h2></div><p>{scopedRole === 'assistant' ? `Assistant: matchday operations only. You can work with ${knockoutOnly ? 'knockout ' : ''}fixtures and results, forfeits and reports. Registration decisions, entrants, tournament format, draw structure and publishing are intentionally unavailable.` : `Organiser: full operational control of this ${knockoutOnly ? 'knockout-only ' : ''}tournament. Tournament creation, manager accounts, Challonge imports and destructive cross-tournament controls remain with the platform administrator.`}</p><a className="button secondary" href="/manager">Manager Portal</a></section><WorkflowCard selectedTournament={scopedTournament} preview={preview} progressStats={progressStats} /></section>}
         {canUseDatabase && scopedTournament && scopedRole !== 'assistant' && <TournamentBuilder selectedTournament={scopedTournament} preview={preview} buildPreview={buildPreview} onNavigate={setActiveModule} onRefresh={refreshTournamentData} />}
@@ -83,14 +96,15 @@ function WorkflowCard({ selectedTournament, preview, progressStats }) {
 }
 
 function moduleHeading(activeModule, knockoutOnly = false) {
-  const headings = { Overview: 'Tournament dashboard', Organisers: 'Tournament organiser access', Registration: 'Registration window and approvals', Format: 'Set tournament shape after registration', Entrants: 'Select teams and managers', Groups: 'Approve generated groups', Fixtures: knockoutOnly ? 'Manage knockout fixtures' : 'Generate and manage fixtures', 'Result Approvals': 'Approve manager-submitted results', Results: knockoutOnly ? 'Enter and review knockout results' : 'Enter, review and edit results', Tables: 'Live group tables', Forfeits: 'Manager forfeit register and eligibility', Knockout: knockoutOnly ? 'Seeded knockout draw' : 'Cup and Shield draw', 'Reports & Exports': 'Download data and generate matchday stories', Challonge: 'Import legacy Challonge tournaments', 'Public Page': 'Publish and public view' };
+  const headings = { 'League Stage': 'League stage: clubs and pots, draw, arranging, results, table', 'Season Close': 'Archive the tournament and run the prize draw', Forfeits: 'Fair Play: manager discipline register', Overview: 'Tournament dashboard', Organisers: 'Tournament organiser access', Registration: 'Registration window and approvals', Format: 'Set tournament shape after registration', Entrants: 'Select teams and managers', Groups: 'Approve generated groups', Fixtures: knockoutOnly ? 'Manage knockout fixtures' : 'Generate and manage fixtures', 'Result Approvals': 'Approve manager-submitted results', Results: knockoutOnly ? 'Enter and review knockout results' : 'Enter, review and edit results', Tables: 'Live group tables', Forfeits: 'Manager forfeit register and eligibility', Knockout: knockoutOnly ? 'Seeded knockout draw' : 'Cup and Shield draw', 'Reports & Exports': 'Download data and generate matchday stories', Challonge: 'Import legacy Challonge tournaments', 'Public Page': 'Publish and public view' };
   return headings[activeModule] || activeModule;
 }
 
 function ModuleContent({ activeModule, tournaments, selectedTournament, isGlobalAdmin, scopedRole }) {
   const { setSelectedTournamentId, preview, setPreview, buildPreview, refreshTournamentData, bulkSelectedIds, setBulkSelectedIds, setStatus, updateTournamentIds, loading } = useTournament();
   const knockoutOnly = isKnockoutOnly(selectedTournament);
-  const fixtureStage = knockoutOnly ? 'knockout' : 'group';
+  const leaguePhase = isLeaguePhase(selectedTournament);
+  const fixtureStage = knockoutOnly ? 'knockout' : leaguePhase ? 'league' : 'group';
 
   async function deleteSelected(ids, label = 'selected') {
     if (!isGlobalAdmin || !ids.length) return;
@@ -112,13 +126,15 @@ function ModuleContent({ activeModule, tournaments, selectedTournament, isGlobal
   if (activeModule === 'Registration' && scopedRole !== 'assistant') return <RegistrationManager selectedTournament={selectedTournament} onTournamentUpdated={refreshTournamentData} />;
   if (activeModule === 'Format' && scopedRole !== 'assistant') return <TournamentFormatManager selectedTournament={selectedTournament} onTournamentUpdated={refreshTournamentData} />;
   if (activeModule === 'Entrants' && scopedRole !== 'assistant') return <EntrantsManager selectedTournament={selectedTournament} onPreviewGenerated={buildPreview} />;
+  if (activeModule === 'League Stage' && leaguePhase) return <LeaguePhaseManager selectedTournament={selectedTournament} onDataChanged={refreshTournamentData} />;
   if (activeModule === 'Groups' && scopedRole !== 'assistant' && !knockoutOnly) return <GroupsApproval selectedTournament={selectedTournament} preview={preview} setPreview={setPreview} onDataChanged={refreshTournamentData} />;
   if (activeModule === 'Fixtures') return <><ArrangementProblems selectedTournament={selectedTournament} /><FixturesManager selectedTournament={selectedTournament} preview={preview} stage={fixtureStage} onlyOutstanding onDataChanged={refreshTournamentData} /></>;
   if (activeModule === 'Result Approvals' && isGlobalAdmin) return <div className="overview-actions"><p>Manager-submitted scores are reviewed in the dedicated approval queue.</p><div className="button-row"><a className="button" href="/admin/result-submissions">Open result approval queue</a><a className="button secondary" href="/admin/manager-accounts">Manager accounts</a></div></div>;
-  if (activeModule === 'Results') return <>{!knockoutOnly && <ResultsTestControls selectedTournament={selectedTournament} onDataChanged={refreshTournamentData} />}<FixturesManager selectedTournament={selectedTournament} preview={preview} stage={fixtureStage} onDataChanged={refreshTournamentData} /></>;
+  if (activeModule === 'Results') return <>{!knockoutOnly && !leaguePhase && <ResultsTestControls selectedTournament={selectedTournament} onDataChanged={refreshTournamentData} />}<FixturesManager selectedTournament={selectedTournament} preview={preview} stage={fixtureStage} onDataChanged={refreshTournamentData} /></>;
   if (activeModule === 'Tables' && !knockoutOnly) return <TablesManager selectedTournament={selectedTournament} />;
   if (activeModule === 'Forfeits') return <ManagerForfeitRegister selectedTournament={selectedTournament} admin />;
   if (activeModule === 'Knockout' && scopedRole !== 'assistant') return knockoutOnly ? <KnockoutOnlyManager selectedTournament={selectedTournament} onDataChanged={refreshTournamentData} /> : <KnockoutManager selectedTournament={selectedTournament} onDataChanged={refreshTournamentData} />;
+  if (activeModule === 'Season Close' && scopedRole !== 'assistant') return <SeasonCloseManager selectedTournament={selectedTournament} onTournamentUpdated={refreshTournamentData} canManage />;
   if (activeModule === 'Reports & Exports') return <ReportsExportsManager selectedTournament={selectedTournament} />;
   if (activeModule === 'Challonge' && isGlobalAdmin) return <ChallongeImportManager onTournamentUpdated={refreshTournamentData} />;
   if (activeModule === 'Public Page' && scopedRole !== 'assistant') return <PublicPageManager selectedTournament={selectedTournament} onTournamentUpdated={refreshTournamentData} />;

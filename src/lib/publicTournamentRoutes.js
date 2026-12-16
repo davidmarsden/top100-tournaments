@@ -2,7 +2,8 @@ export const LIVE_STATUSES = ['published', 'groups_approved', 'completed'];
 
 export function parseTournamentPath(pathname = window.location.pathname) {
   const parts = pathname.split('/').map((part) => part.trim()).filter(Boolean);
-  if (!parts.length) return { mode: 'home' };
+  // The site root shows the live World Club Cup (the current season), not a fixed id.
+  if (!parts.length) return { mode: 'slug', home: true, worldSlug: 'top-100', competitionSlug: 'world-club-cup', seasonSlug: null };
   const legacy = pathname.match(/^\/(?:tournaments|public)\/(\d+)\/?$/);
   if (legacy) return { mode: 'id', tournamentId: Number(legacy[1]) };
   if (parts.length < 2) return { mode: 'unknown', parts };
@@ -19,7 +20,7 @@ export function isLiveTournament(row) {
 }
 
 export function routeTitle(parts) {
-  if (!parts || parts.mode === 'home') return 'Tournament Centre';
+  if (!parts || parts.mode === 'home' || parts.home) return 'Tournament Centre';
   if (parts.mode === 'id') return `Tournament ${parts.tournamentId}`;
   return `${parts.worldSlug} / ${parts.competitionSlug}${parts.seasonSlug ? ' / ' + parts.seasonSlug : ''}`.replaceAll('-', ' ');
 }
@@ -35,7 +36,12 @@ export function pickLiveTournament(rows = []) {
     const br = bRank === -1 ? 99 : bRank;
     return ar - br || Number(b.season_number || 0) - Number(a.season_number || 0) || Number(b.id || 0) - Number(a.id || 0);
   });
-  return ranked[0] || null;
+  if (ranked[0]) return ranked[0];
+  // Between seasons nothing is live: show the most recent (archived) season
+  // rather than "No public tournament found".
+  return [...rows]
+    .filter((row) => ['archived', 'completed'].includes(normalStatus(row)) && Number(row?.actual_entries || 0) > 0)
+    .sort((a, b) => Number(b.season_number || 0) - Number(a.season_number || 0) || Number(b.id || 0) - Number(a.id || 0))[0] || null;
 }
 
 export function routePath(row, { live = false } = {}) {

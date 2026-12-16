@@ -1,7 +1,7 @@
 {
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "build": "node scripts/generate-tournaments-social-card.mjs && node scripts/generate-my-matches-social-card.mjs && node scripts/generate-voting-social-card.mjs && vite build",
+    "build": "node scripts/generate-tournaments-social-card.mjs && node scripts/generate-my-matches-social-card.mjs && node scripts/generate-voting-social-card.mjs && node scripts/generate-admin-social-card.mjs && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -9,7 +9,8 @@
     "vite": "latest",
     "react": "latest",
     "react-dom": "latest",
-    "@supabase/supabase-js": "2.116.0"
+    "@supabase/supabase-js": "2.116.0",
+    "web-push": "3.6.7"
   },
   "devDependencies": {}
 }

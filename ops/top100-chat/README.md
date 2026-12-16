@@ -10,7 +10,7 @@ There are three separate layers:
 
 1. **Top 100 identity** — Supabase Auth identifies the user. The Netlify ticket issuer then requires an active `manager_portal_accounts` record in the `top-100` game world.
 2. **Short-lived SSO handoff** — `netlify/functions/chat-ticket.js` creates a signed ticket valid for 90 seconds. It contains no rss.chat credential. The gateway rejects expired/replayed tickets.
-3. **Private reverse-proxy boundary** — Caddy runs `forward_auth` before **every** rss.chat route. The UI, read APIs, user feeds, comments feeds, OPML, media and WebSocket endpoint are therefore inaccessible without the HttpOnly Top 100 Chat session cookie.
+3. **Private reverse-proxy boundary** — Caddy runs `forward_auth` before **every** rss.chat route. The UI, read APIs, user feeds, comments feeds, OPML, media and WebSocket endpoint are therefore inaccessible without the HttpOnly Top 100 Chat session cookie. The one exception is a private feed link (`/feed/<id>/<token>.xml`, see below), which serves only one manager's own feed and only with a valid signed token.
 
 The rss.chat patch does **not** implement the privacy wall. It only provides a localhost-only SSO helper so that an approved Top 100 manager gets a stable rss.chat posting identity without signing in twice.
 
@@ -98,6 +98,8 @@ Deployment helpers are staged outside the live gateway directory and installed r
 
 The installer also verifies the native `better-sqlite3` binding against the currently installed Node runtime. It opens an in-memory SQLite database and runs a query; if that probe fails, the helper rebuilds `better-sqlite3` and verifies it again before rss.chat is allowed to start. This protects the service from a Node ABI change leaving it in a restart loop. The SQLite data files themselves are not rebuilt or replaced.
 
+rss.chat itself pins `better-sqlite3` 11.x, which crashes Node 24 at random when a prepared statement is garbage collected (`Assertion failed: (env) != nullptr` in `Statement::~Statement`, service exits with `status=6/ABRT`). The installer therefore replaces it with `better-sqlite3` 12.11.1 (override with `TOP100_CHAT_SQLITE_VERSION`), which supports Node 20 to 26 with the same API.
+
 ## Applying the rss.chat overlay
 
 The pinned upstream is:
@@ -166,6 +168,67 @@ The VAPID keypair is generated automatically on the first deployment and stored 
 rss.chat itself does not send Web Push. The overlay emits a localhost-only reply event to the gateway after a reply has been successfully written. The gateway then sends Web Push only to subscriptions belonging to the parent post's manager.
 
 The PWA service worker still has no fetch handler and does not cache private chat content. Its additional responsibilities are limited to receiving a push, displaying the notification and opening the relevant chat post when the notification is tapped.
+
+## Market digest
+
+Once a day (18:41 UTC) the Top 100 app's scheduled Netlify function `chat-market-digest` posts a short market digest to Top 100 Chat. It covers what's happened since the previous digest:
+- the biggest deals and the dearest and cheapest against value;
+- part exchanges;
+- players newly transfer listed and newly unhappy;
+- new transfer-board posts;
+- managers' newsfeed posts about deals.
+
+It closes with a question to start replies. Quiet days are skipped.
+
+- The function reads `chat_market_digest()` from Supabase with the service role, formats the post (`netlify/functions/lib/chatDigest.mjs`), and sends it to `https://chat.smtop100.blog/auth/digest`.
+- The request is signed with HMAC-SHA256 over `<timestamp>.<body>`, using a key derived from `TOP100_CHAT_SSO_SECRET`. No new secret is needed. The gateway rejects:
+  - unsigned or tampered requests;
+  - requests more than 5 minutes old;
+  - keys it has already posted, which it answers with the earlier post id instead of posting again.
+- The gateway posts as a dedicated **Top 100 Market** chat account (`manager900000001`, `market-digest@smtop100.blog`). It provisions the account through the same localhost-only `/localtop100sso` helper used for managers.
+- `/auth/digest` is in Caddy's public path list because the Netlify function has no chat session. The signature is its only access control.
+- The gateway keeps posted keys in `/var/lib/top100-chat/digests.json` (`TOP100_CHAT_DIGEST_STORE`).
+
+To turn it on:
+
+1. Redeploy the gateway and Caddy block with `install-on-droplet.sh`. This picks up `/auth/digest`.
+2. In Netlify (`top100-tournaments`), set `TOP100_CHAT_DIGEST_ENABLED=true`. Until then the function skips without posting.
+
+Each posted digest is recorded in `public.chat_market_digests`, so the next one starts where it ended.
+
+## Vacancy and appointment announcements
+
+Every 10 minutes the scheduled Netlify function `chat-appointments` announces:
+
+- each new vacancy (from `chat_open_vacancies()`, service role only), once it has been open for 15 minutes, so the admin team can fix any details first. The post gives the club, what it needs, the closing date and a link to apply in Manager Portal. Vacancies opened more than three days ago, or already closed, are skipped;
+- each appointment published in the last three days (from `public_appointment_decisions()`): one post per new manager, with their profile card (`src/lib/appointmentCards.mjs`), the team's reason and a link to `tournaments.smtop100.blog/appointments`.
+
+- It uses the same signed `/auth/digest` route and `TOP100_CHAT_SSO_SECRET`. Each post's key is `top-100:vacancy:s<season>:v<id>` or `top-100:appointment:s<season>:v<id>`, so the gateway's key store makes sure each appointment is posted once.
+- The body carries `"account": "news"`, and the gateway posts it as a separate **Top 100 News** account (`manager900000002`, `news@smtop100.blog`). A gateway that hasn't been redeployed ignores the field and posts as Top 100 Market.
+- It runs whenever the secret is configured. Set `TOP100_CHAT_APPOINTMENTS_ENABLED=false` in Netlify to stop it.
+- To replace announcements that went out before their profile cards were added, run `repost-appointments.mjs` on the server with the season and vacancy ids. It deletes those "Top 100 News" posts and forgets their keys, so the job posts them again (with cards) on its next run, within three days of publishing. It stops the gateway for the few seconds this takes, so a post in flight can't write a removed key back:
+
+```sh
+set -a; . /etc/top100-chat.env; set +a
+node /opt/top100-chat/repost-appointments.mjs 28 13 14 15 16 --dry-run   # list only
+node /opt/top100-chat/repost-appointments.mjs 28 13 14 15 16
+node /opt/top100-chat/repost-appointments.mjs 28 17 18 19 20 --vacancies   # vacancy posts, reposted with club cards
+```
+
+## Private feed links
+
+A manager can give a feed reader, or an assistant that can't sign in, read-only access to their **own** rss.chat feed (`/users/manager<ID>/rss.xml`) with a private link:
+
+```
+set -a; . /etc/top100-chat.env; set +a
+node /opt/top100-chat/feed-link.mjs 108
+# https://chat.smtop100.blog/feed/108/<token>.xml
+```
+
+- Caddy sends `/feed/*` to the gateway without the sign-in check. The gateway serves the feed only when the token is the HMAC of that manager id with a key derived from `TOP100_CHAT_SSO_SECRET`. It fetches the feed from rss.chat on loopback, and only `GET`/`HEAD` are allowed.
+- A wrong token, another manager's id, or any other `/feed/` path gets a plain 404. Every other Chat route still needs a sign-in.
+- The link exposes only what that manager's own feed contains. Treat it like a password: anyone who has it can read that feed.
+- To revoke every link, set `TOP100_CHAT_FEED_SALT` in `/etc/top100-chat.env` to a new value and restart the gateway. Links printed before the change stop working. The installer keeps the salt already in the env file, unless you pass a new `TOP100_CHAT_FEED_SALT`, so a redeploy never restores revoked links.
 
 ## Smoke tests
 
@@ -246,12 +309,21 @@ sudo systemctl restart systemd-resolved
 
 Then confirm `getent ahosts chat.smtop100.blog` returns the current Droplet address.
 
+If every rss.chat request takes about 5 seconds (`curl -s -o /dev/null -w '%{time_total}s\n' http://127.0.0.1:1430/` prints `5.0…s`) and sign-ins fail with `claim: rss.chat SSO helper timed out`, the local DNS resolver isn't answering. rss.chat's web layer (davehttp) does a reverse DNS lookup of every caller before it handles the request, and Node gives up on it after 5 seconds. Check and restart the resolver:
+
+```bash
+time dig +short -x 127.0.0.1
+sudo systemctl restart systemd-resolved
+```
+
+The gateway waits up to 15 seconds for rss.chat, so sign-in still works while the resolver is slow, but every page is slow until it's fixed.
+
 Do not downgrade or replace the system-wide Node installation just to repair Top 100 Chat: Commons Chat shares the Droplet and may depend on the same runtime. Prefer the per-service native-module repair first.
 
 ## Logout and revocation
 
 `/auth/logout` removes both the HttpOnly clubhouse cookie and rss.chat's local posting credential.
 
-Removing/deactivating a manager account prevents issuance of any new SSO ticket. Existing clubhouse sessions currently last 12 hours by default; reduce `TOP100_CHAT_SESSION_SECONDS` if faster revocation is required.
+Removing/deactivating a manager account prevents issuance of any new SSO ticket. Existing clubhouse sessions currently last 30 days by default; reduce `TOP100_CHAT_SESSION_SECONDS` if faster revocation is required.
 
 A later hardening step can add server-side session revocation against the Top 100 database on every auth check if immediate revocation becomes necessary.
