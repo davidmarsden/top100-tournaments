@@ -92,7 +92,7 @@ declare
     [
       E'      if v_case_matches > 0 then\n        raise exception ''Soccer Manager club rename % (%) collides with another Top 100 team'', v_club_name, v_club_id;\n      end if;\n',
       E'      -- A linked club keeps its Top 100 name, whatever Soccer Manager now calls it.\n'
-      || E'      v_club_name := coalesce(v_existing_source_name, v_existing_team_name, v_club_name);\n'
+      || E'      v_club_name := public.soccer_manager_canonical_club_name(coalesce(v_existing_source_name, v_existing_team_name, v_club_name));\n'
     ],
     [
       E'    v_club_name := nullif(trim(row_data.data->>''winnerClubName''), '''');\n',
@@ -128,9 +128,11 @@ begin
     set data = public.soccer_manager_canonicalize_club_names(data)
   where data::text ~ short_pattern;
 
+  -- Both snapshots, so a pending change still matches its (repaired) canonical baseline.
   update public.soccer_manager_sync_changes
-    set after_data = public.soccer_manager_canonicalize_club_names(after_data)
-  where after_data::text ~ short_pattern;
+    set before_data = public.soccer_manager_canonicalize_club_names(before_data),
+        after_data = public.soccer_manager_canonicalize_club_names(after_data)
+  where before_data::text ~ short_pattern or after_data::text ~ short_pattern;
 
   update public.soccer_manager_scheduled_fixtures
     set home_name = public.soccer_manager_canonical_club_name(home_name),
