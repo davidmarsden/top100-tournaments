@@ -9,6 +9,10 @@
 -- forfeit if both sides breach; the result stands if the offender already lost
 -- by more than three), notifies both managers and raises an admin alert.
 -- Cases the history can't settle only raise an alert.
+--
+-- @permissions private public.player_age_on_date(bigint, text, date, integer, integer, date): helper called only by the security-definer eligibility functions.
+-- @permissions private public.tournament_match_eligibility(bigint): helper called only by the security-definer enforcement trigger and admin report.
+-- @permissions private public.enforce_tournament_match_eligibility(bigint): run only by the deferred trigger on soccer_manager_match_players.
 
 alter table public.tournaments
   add column if not exists max_player_age integer,
