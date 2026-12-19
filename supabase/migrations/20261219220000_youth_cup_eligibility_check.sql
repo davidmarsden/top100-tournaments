@@ -12,7 +12,7 @@
 --
 -- @permissions private public.player_age_on_date(bigint, text, date, integer, integer, date): helper called only by the security-definer eligibility functions.
 -- @permissions private public.tournament_match_eligibility(bigint): helper called only by the security-definer enforcement trigger and admin report.
--- @permissions private public.enforce_tournament_match_eligibility(bigint): run only by the deferred trigger on soccer_manager_match_players.
+-- @permissions private public.enforce_tournament_match_eligibility(bigint): run only by the deferred triggers on soccer_manager_match_players and matches.
 
 alter table public.tournaments
   add column if not exists max_player_age integer,
@@ -25,6 +25,12 @@ update public.tournaments
        loans_allowed = false
  where id = 72;
 
+-- Eligibility rulings raise their own kind of admin alert.
+alter table public.admin_alert_log drop constraint if exists admin_alert_log_kind_check;
+alter table public.admin_alert_log
+  add constraint admin_alert_log_kind_check
+  check (kind in ('gold', 'login', 'tournament_eligibility'));
+
 create index if not exists matches_source_id_idx
   on public.matches (source_id)
   where source_id is not null;
@@ -32,7 +38,9 @@ create index if not exists matches_source_id_idx
 -- Forfeits already recorded by hand must not be overwritten by a later sync of
 -- the same fixture (apply_sm_friendly_to_league_phase re-applies sm_sync rows).
 update public.matches
-   set decided_by = 'eligibility_ruling'
+   set decided_by = 'eligibility_ruling',
+       home_normal_time_score = home_score,
+       away_normal_time_score = away_score
  where tournament_id = 72
    and forfeit
    and status = 'forfeit'
@@ -58,34 +66,63 @@ declare
   v_age integer;
   v_at timestamptz;
   v_lower integer;
+  v_after_age integer;
+  v_after_at timestamptz;
 begin
-  -- Latest snapshot on or before the reference date: that is the age then.
+  -- Latest snapshot on or before the reference date.
   select ps.age, ps.captured_at into v_age, v_at
   from public.soccer_manager_players sp
   join public.soccer_manager_player_snapshots ps on ps.player_id = sp.id
-  where sp.game_world_id = p_game_world_id
+  -- A player's age is the same in every world, so use every world's history.
+  where sp.game_world_id in (select gw.id from public.game_worlds gw)
     and sp.source_player_id = p_source_player_id
     and ps.age is not null
     and ps.captured_at < (p_reference_date + 1)::timestamptz
   order by ps.captured_at desc
   limit 1;
 
+  -- Earliest snapshot after it. Ages only go up, so an age within the limit
+  -- then was within it on the reference date too.
+  select ps.age, ps.captured_at into v_after_age, v_after_at
+  from public.soccer_manager_players sp
+  join public.soccer_manager_player_snapshots ps on ps.player_id = sp.id
+  -- A player's age is the same in every world, so use every world's history.
+  where sp.game_world_id in (select gw.id from public.game_worlds gw)
+    and sp.source_player_id = p_source_player_id
+    and ps.age is not null
+    and ps.captured_at >= (p_reference_date + 1)::timestamptz
+  order by ps.captured_at
+  limit 1;
+
   if v_age is not null then
-    return query select case when v_age > p_max_age then 'over' else 'ok' end,
-                        v_age, 'snapshot ' || to_char(v_at, 'DD Mon YYYY');
+    -- Over the limit before the date: over on it too.
+    if v_age > p_max_age then
+      return query select 'over'::text, v_age, 'snapshot ' || to_char(v_at, 'DD Mon YYYY');
+      return;
+    end if;
+    -- Within the limit on the day itself, or on some later date.
+    if v_at::date = p_reference_date then
+      return query select 'ok'::text, v_age, 'snapshot ' || to_char(v_at, 'DD Mon YYYY');
+      return;
+    end if;
+    if v_after_age is not null and v_after_age <= p_max_age then
+      return query select 'ok'::text, v_after_age, 'snapshot ' || to_char(v_after_at, 'DD Mon YYYY');
+      return;
+    end if;
+    -- Below the limit less than a year before: no birthday can take them over.
+    if v_age < p_max_age and p_reference_date - v_at::date < 365 then
+      return query select 'ok'::text, v_age, 'snapshot ' || to_char(v_at, 'DD Mon YYYY');
+      return;
+    end if;
+    -- Within the limit before, over it after: the birthday may fall either side.
+    return query select 'unknown'::text, v_age,
+      'aged ' || v_age || ' on ' || to_char(v_at, 'DD Mon YYYY')
+      || coalesce(', ' || v_after_age || ' on ' || to_char(v_after_at, 'DD Mon YYYY'), '');
     return;
   end if;
 
-  -- Otherwise the earliest snapshot after it: ages only go up, so an age within
-  -- the limit then was within it on the reference date too.
-  select ps.age, ps.captured_at into v_age, v_at
-  from public.soccer_manager_players sp
-  join public.soccer_manager_player_snapshots ps on ps.player_id = sp.id
-  where sp.game_world_id = p_game_world_id
-    and sp.source_player_id = p_source_player_id
-    and ps.age is not null
-  order by ps.captured_at
-  limit 1;
+  v_age := v_after_age;
+  v_at := v_after_at;
 
   if v_age is null then
     v_age := p_match_age;
@@ -167,8 +204,8 @@ as $function$
       join public.soccer_manager_player_snapshots ps on ps.player_id = sp.id
       where sp.game_world_id = snap.game_world_id
         and sp.source_player_id = p.source_player_id
-        and ps.captured_at <= snap.snapshot_at
-        and ps.captured_at > snap.snapshot_at - interval '7 days'
+        and ps.captured_at < (snap.match_date + 1)::timestamptz
+        and ps.captured_at >= (snap.match_date - 7)::timestamptz
       order by ps.captured_at desc
       limit 1
     ), false) and not snap.loans_allowed
@@ -268,6 +305,9 @@ begin
       || v_away || ' fielded ' || array_to_string(away_bad, ', ') || '.';
     update public.matches
        set status = 'forfeit', forfeit = true, home_score = 0, away_score = 0,
+           home_normal_time_score = 0, away_normal_time_score = 0,
+           home_extra_time_score = null, away_extra_time_score = null,
+           home_penalty_score = null, away_penalty_score = null,
            winner_entry_id = null, loser_entry_id = null, decided_by = 'eligibility_ruling',
            notes = v_note || ' (in SM: ' || m.home_score || '-' || m.away_score || '). Soccer Manager fixture '
                    || substr(m.source_id, 4) || '. Appeals until 10pm Mon ' || to_char(v_deadline, 'FMDD Mon') || '.'
@@ -301,6 +341,9 @@ begin
       v_as := case when v_offender = m.away_entry_id then 0 else 3 end;
       update public.matches
          set status = 'forfeit', forfeit = true, home_score = v_hs, away_score = v_as,
+             home_normal_time_score = v_hs, away_normal_time_score = v_as,
+             home_extra_time_score = null, away_extra_time_score = null,
+             home_penalty_score = null, away_penalty_score = null,
              winner_entry_id = case when v_offender = m.home_entry_id then m.away_entry_id else m.home_entry_id end,
              loser_entry_id = v_offender,
              decided_by = 'eligibility_ruling',
@@ -385,6 +428,32 @@ create constraint trigger sm_match_players_eligibility
   deferrable initially deferred
   for each row execute function public.sm_match_players_eligibility();
 
+-- Results can also reach a fixture later, from a snapshot archived earlier
+-- (apply_sm_results_to_tournament), with no new line-up rows. Check those too,
+-- at commit. The ruling's own update sets decided_by = 'eligibility_ruling',
+-- so it does not trigger another check.
+create or replace function public.sm_synced_result_eligibility()
+returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $function$
+begin
+  if new.status = 'played' and new.decided_by = 'sm_sync' and new.source_id like 'sm:%'
+     and exists (select 1 from public.tournaments t
+                 where t.id = new.tournament_id and t.max_player_age is not null) then
+    perform public.enforce_tournament_match_eligibility(new.id);
+  end if;
+  return null;
+end;
+$function$;
+
+drop trigger if exists sm_synced_result_eligibility on public.matches;
+create constraint trigger sm_synced_result_eligibility
+  after insert or update of status, home_score, away_score, decided_by, source_id on public.matches
+  deferrable initially deferred
+  for each row execute function public.sm_synced_result_eligibility();
+
 -- Admin view of every played match in an age-limited tournament.
 create or replace function public.tournament_eligibility_report(p_tournament_id bigint)
 returns table (
@@ -428,5 +497,6 @@ revoke all on function public.player_age_on_date(bigint, text, date, integer, in
 revoke all on function public.tournament_match_eligibility(bigint) from public, anon, authenticated;
 revoke all on function public.enforce_tournament_match_eligibility(bigint) from public, anon, authenticated;
 revoke all on function public.sm_match_players_eligibility() from public, anon, authenticated;
+revoke all on function public.sm_synced_result_eligibility() from public, anon, authenticated;
 revoke all on function public.tournament_eligibility_report(bigint) from public, anon;
 grant execute on function public.tournament_eligibility_report(bigint) to authenticated;
