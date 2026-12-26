@@ -27,6 +27,7 @@ declare
   hp numeric; ap numeric; hst integer; ast integer;
   hs integer; aws integer;
   hside text; aside text;
+  cur record;
   sub record;
   approved bigint;
 begin
@@ -41,8 +42,7 @@ begin
 
   played := coalesce(nullif(s.source_data #>> '{fixture,date}', '')::date, s.captured_at::date);
 
-  select m.id, m.fixture_date, m.source_id, m.home_score, m.away_score, m.decided_by, m.status,
-         m.tournament_id, m.round, m.home_entry_id, m.away_entry_id, t.name as tournament_name,
+  select m.id, m.fixture_date, m.round, m.home_entry_id, m.away_entry_id, t.name as tournament_name,
          (he.team_id = s.away_team_id) as flipped into target
   from public.matches m
   join public.tournaments t on t.id = m.tournament_id
@@ -68,28 +68,40 @@ begin
   limit 1;
 
   if target.id is null then return 0; end if;
+  -- Lock the match before its submission, the order submit_manager_result_with_ruling uses, and work
+  -- from the locked row: a manager may have submitted or changed the score since it was picked.
+  select m.status, m.decided_by, m.source_id, m.home_score, m.away_score, coalesce(m.locked, false) as locked into cur
+  from public.matches m where m.id = target.id for update;
+  if cur.locked or not (cur.status in ('scheduled', 'postponed')
+                        or (cur.decided_by = 'sm_sync' and cur.source_id = 'sm:' || s.source_fixture_id)
+                        or (cur.status = 'played' and cur.decided_by is null and cur.source_id is null)) then
+    return 0;
+  end if;
   -- The fixture's own home and away, whichever club hosted in Soccer Manager.
   hs := case when target.flipped then s.away_score else s.home_score end;
   aws := case when target.flipped then s.home_score else s.away_score end;
-  if target.source_id = 'sm:' || s.source_fixture_id and target.home_score = hs and target.away_score = aws then
+  if cur.source_id = 'sm:' || s.source_fixture_id and cur.home_score = hs and cur.away_score = aws then
     return 0; -- already filled from this capture
   end if;
 
-  if target.status = 'played' and target.decided_by is null then
+  if cur.status = 'played' and cur.decided_by is null then
     select r.id, r.status into sub
-    from public.manager_result_submissions r where r.match_id = target.id for update;
-    if target.home_score is distinct from hs or target.away_score is distinct from aws then
+    from public.manager_result_submissions r
+    where r.match_id = target.id and r.submission_ruling = 'played' and r.status <> 'withdrawn'
+    for update;
+    if sub.id is null then return 0; end if;
+    if cur.home_score is distinct from hs or cur.away_score is distinct from aws then
       -- The two disagree: leave the match alone and let an organiser decide.
       insert into public.admin_alert_log (kind, severity, title, body, dedupe_key)
       values ('tournament_result', 'warning',
               target.tournament_name || ': check the score of ' || public.top100_entry_club_name(target.home_entry_id)
                 || ' v ' || public.top100_entry_club_name(target.away_entry_id),
-              coalesce(target.round || '. ', '') || 'A manager submitted ' || target.home_score || '-' || target.away_score
+              coalesce(target.round || '. ', '') || 'A manager submitted ' || cur.home_score || '-' || cur.away_score
                 || ' but Soccer Manager has ' || hs || '-' || aws
                 || case when target.flipped then ' (home and away swapped by agreement)' else '' end
                 || '. The submitted score has been left in place and its players have not been checked. Soccer Manager fixture '
                 || s.source_fixture_id || '.',
-              'result-mismatch:' || target.id || ':' || s.source_fixture_id || ':' || target.home_score || '-' || target.away_score || ':' || hs || '-' || aws)
+              'result-mismatch:' || target.id || ':' || s.source_fixture_id || ':' || cur.home_score || '-' || cur.away_score || ':' || hs || '-' || aws)
       on conflict (dedupe_key) do nothing;
       return 0;
     end if;
