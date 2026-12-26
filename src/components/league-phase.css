@@ -157,3 +157,10 @@
 .wcc-fixture__team.is-forfeited { color: var(--wcc-loss); }
 .wcc-fixture__tag--forfeit { color: var(--wcc-loss); }
 .wcc-fair-play .forfeit-register-table { min-width: 640px; }
+
+/* Managers' match reports, folded under a result. */
+.wcc-reports { grid-column: 1 / -1; font-size: 0.85rem; }
+.wcc-reports summary { cursor: pointer; text-align: center; font-weight: 700; color: var(--wcc-cup); }
+.wcc-reports blockquote { margin: 8px 0 0; padding: 8px 10px; border-left: 3px solid var(--wcc-cup); background: var(--wcc-surface-2); border-radius: 0 8px 8px 0; }
+.wcc-reports blockquote p { margin: 0; color: var(--wcc-heading); white-space: pre-line; overflow-wrap: anywhere; }
+.wcc-reports cite { display: block; margin-top: 4px; font-style: normal; color: var(--wcc-muted); }

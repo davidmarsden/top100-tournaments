@@ -160,3 +160,14 @@
 .rules-check-badge.is-passed { background: rgba(16, 185, 129, .2); color: #6ee7b7; }
 .rules-check-prompt { margin: 10px 0; padding: 10px 12px; border-radius: 10px; background: rgba(16, 185, 129, .08); line-height: 1.5; }
 .rules-check-prompt.is-passed { background: rgba(16, 185, 129, .14); }
+
+.match-reports { margin-bottom: 20px; }
+.match-reports > button { margin-top: 12px; }
+.match-report-card { display: grid; gap: 10px; padding: 14px; border: 1px solid #24406b; border-radius: 16px; background: #132b50; }
+.match-report-card__top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.match-report-card__top strong, .match-report-card__top span { display: block; }
+.match-report-card__top span { margin-top: 3px; color: #a9b8d0; font-size: .86rem; font-weight: 800; }
+.match-report-card__text { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.match-report-form { display: grid; gap: 10px; }
+.match-report-form label { margin: 0; }
+.match-report-form textarea { width: 100%; box-sizing: border-box; resize: vertical; }

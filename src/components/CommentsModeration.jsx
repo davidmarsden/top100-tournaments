@@ -16,6 +16,7 @@ function conferenceLabel(type) {
   if (type === 'post_match') return 'Post-match press conference';
   if (type === 'admin_preview') return 'Press preview';
   if (type === 'admin_report') return 'Match report';
+  if (type === 'manager_report') return 'Manager’s match report';
   return 'Pre-match press conference';
 }
 function contributionLabel(type) {
