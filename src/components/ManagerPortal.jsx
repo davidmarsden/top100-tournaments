@@ -4,6 +4,7 @@ import { WaitingListCard } from './WaitingListCards';
 import { hasSupabaseConfig, supabase } from '../lib/supabaseClient';
 import ManagerResultCentre from './ManagerResultCentre.jsx';
 import ManagerMatchActions from './ManagerMatchActions.jsx';
+import ManagerMatchReports from './ManagerMatchReports.jsx';
 
 function normalise(value) { return String(value || '').normalize('NFKD').replace(/\p{Diacritic}/gu, '').trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); }
 function isPlayed(match) { return match.status === 'played' || match.status === 'forfeit'; }
@@ -286,7 +287,7 @@ export default function ManagerPortal({ registrationMode = false, session = null
 
       if (isCurrent()) setLoadStage('Loading tournament entries');
       const [entryResult, accessResult] = await withPortalTimeout(Promise.all([
-        supabase.from('tournament_entries').select('id, tournament_id, manager_id, group_code, seed, pot, teams(id, name), tournaments!inner(id, name, status, season_number, public_slug, is_public, game_world_id, game_worlds(id, name, slug))').eq('manager_id', accountRow.manager_id),
+        supabase.from('tournament_entries').select('id, tournament_id, manager_id, group_code, seed, pot, teams(id, name), tournaments!inner(id, name, status, season_number, public_slug, is_public, tournament_structure, game_world_id, game_worlds(id, name, slug))').eq('manager_id', accountRow.manager_id),
         supabase.from('tournament_organisers').select('tournament_id, role, tournaments(id, name)').eq('auth_user_id', session.user.id).eq('active', true),
       ]), 'Tournament access lookup');
       if (entryResult.error) throw new Error('Could not load your tournament entries: ' + entryResult.error.message);
@@ -395,6 +396,7 @@ export default function ManagerPortal({ registrationMode = false, session = null
     {matchesSlot && selectedEntry && createPortal(matchesBlock, matchesSlot)}
     {!selectedEntry ? <section className="card"><h2>{entries.length ? 'No tournament entry in this game world' : 'Account linked successfully'}</h2><p>Your fixtures will appear here when you enter a competition.</p><a className="button" href="/manager/registration">Register for a tournament</a></section> : <>
       {!matchesSlot && matchesBlock}
+      <ManagerMatchReports selectedEntry={selectedEntry} results={results} />
       <ManagerResultCentre selectedEntry={selectedEntry} fixtures={upcoming} onResultChanged={refreshResultFixtures} />
       <section className="portal-grid"><article className="card portal-panel"><div className="card-header"><p className="eyebrow">Up next</p><h2>Your fixtures</h2></div>{upcoming.length ? <div className="portal-fixtures">{upcoming.map((match) => <div className="portal-fixture" key={match.id}><div><strong>{venue(match)} vs {opponent(match)}</strong><span>{match.round} · {match.bracket || match.stage}</span></div><time>{matchDate(match)}</time></div>)}</div> : <p className="muted">No outstanding fixtures.</p>}</article><article className="card portal-panel"><div className="card-header"><p className="eyebrow">Recent</p><h2>Your results</h2></div>{results.length ? <div className="portal-fixtures">{results.map((match) => { const home = match.home_entry_id === selectedEntry.id, mine = home ? match.home_score : match.away_score, theirs = home ? match.away_score : match.home_score, doubleForfeit = match.status === 'forfeit' && Number(match.home_score) === 0 && Number(match.away_score) === 0, outcome = doubleForfeit ? 'L' : mine > theirs ? 'W' : mine < theirs ? 'L' : 'D'; return <div className="portal-fixture" key={match.id}><div><strong><span className={`portal-outcome ${outcome}`}>{outcome}</span> {venue(match)} vs {opponent(match)}</strong><span>{match.round} · {matchDate(match)}{doubleForfeit ? ' · double forfeit' : ''}</span></div><b>{mine}–{theirs}</b></div>; })}</div> : <p className="muted">No results entered yet.</p>}</article></section>
       {selectedEntry.group_code && <section className="card portal-panel"><div className="card-header"><p className="eyebrow">Live standings</p><h2>Group {selectedEntry.group_code}</h2></div><div className="table-wrap"><table className="portal-table"><thead><tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr></thead><tbody>{standings.map((row, index) => <tr key={row.id} className={row.id === selectedEntry.id ? 'my-team' : ''}><td>{index + 1}</td><td><strong>{row.team}</strong></td><td>{row.played}</td><td>{row.won}</td><td>{row.drawn}</td><td>{row.lost}</td><td>{row.gd}</td><td><strong>{row.points}</strong></td></tr>)}</tbody></table></div></section>}

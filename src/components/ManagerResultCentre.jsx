@@ -155,7 +155,7 @@ export default function ManagerResultCentre({ selectedEntry, fixtures, onResultC
 
   return <section className="card portal-panel result-centre">
     <div className="card-header"><p className="eyebrow">Result centre</p><h2>{syncedOnly ? 'Report forfeits and raise appeals' : 'Submit results, report forfeits and raise appeals'}</h2><p className="muted">{syncedOnly
-      ? 'There’s no need to submit league stage scores: they’re added automatically from Soccer Manager. Use this only to report a forfeit, such as a match that was never arranged. The opposing manager may appeal, and an administrator completes the final check.'
+      ? 'There’s no need to submit league stage scores: they’re added automatically from Soccer Manager, usually the same evening or the next day. Use this only to report a forfeit, such as a match that was never arranged. The opposing manager may appeal, and an administrator completes the final check.'
       : 'A submitted score or forfeit is published provisionally. The opposing manager may appeal, and an administrator completes the final check before any forfeit affects prize-draw eligibility.'}</p></div>
     {status && <p className="status">{status}</p>}
     <div className="portal-fixtures">{visibleFixtures.map((fixture) => {

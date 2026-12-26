@@ -63,6 +63,14 @@ function initialTab() {
   return TABS.some(([key]) => key === hash) ? hash : 'table';
 }
 
+function MatchReports({ reports }) {
+  if (!reports?.length) return null;
+  return <details className="wcc-reports">
+    <summary>{reports.length === 1 ? 'Match report' : `${reports.length} match reports`}</summary>
+    {reports.map((report) => <blockquote key={report.id}><p>{report.comment}</p><cite><b>{report.manager_name}</b>{report.club_name ? `, ${report.club_name}` : ''}</cite></blockquote>)}
+  </details>;
+}
+
 export default function PublicLeaguePhasePage({ tournamentId }) {
   const [tournament, setTournament] = useState(null);
   const [entries, setEntries] = useState([]);
@@ -76,17 +84,19 @@ export default function PublicLeaguePhasePage({ tournamentId }) {
   // Before the draw is published the entries are hidden: list the registered clubs instead.
   const [registered, setRegistered] = useState([]);
   const [forfeits, setForfeits] = useState([]);
+  const [reports, setReports] = useState([]);
 
   useEffect(() => {
     let cancelled = false;
     async function load() {
       if (!hasSupabaseConfig || !supabase || !tournamentId) return;
-      const [t, e, m, a, r] = await Promise.all([
+      const [t, e, m, a, r, c] = await Promise.all([
         supabase.from('tournaments').select('id, name, status, season_number, league_draw_seed, league_draw_at, league_first_matchday, league_matchday_weekday, league_single_leg_rounds, secondary_bracket_name, game_worlds(id, name, slug), competition_types(id, name, slug)').eq('id', tournamentId).maybeSingle(),
         supabase.from('tournament_entries').select('id, pot, withdrawn, disqualified, teams(id, name), managers(id, name, display_name)').eq('tournament_id', tournamentId),
         supabase.from('matches').select('id, stage, bracket, round, leg, match_order, fixture_date, home_entry_id, away_entry_id, home_score, away_score, home_normal_time_score, away_normal_time_score, home_extra_time_score, away_extra_time_score, winner_entry_id, loser_entry_id, status, decided_by, forfeit, walkover').eq('tournament_id', tournamentId),
         supabase.rpc('league_phase_arrangement_status', { target_tournament_id: tournamentId }),
         supabase.rpc('public_registered_clubs', { target_tournament_id: tournamentId }),
+        supabase.from('match_comments').select('id, match_id, entry_id, manager_name, club_name, comment').eq('tournament_id', tournamentId).eq('comment_type', 'manager_report').eq('status', 'visible').order('created_at'),
       ]);
       if (cancelled) return;
       if (t.error || !t.data) { setStatus('This tournament could not be loaded.'); return; }
@@ -98,6 +108,7 @@ export default function PublicLeaguePhasePage({ tournamentId }) {
       if (cancelled) return;
       setForfeits(f.error ? [] : f.data || []);
       setRegistered(r.error ? [] : r.data || []);
+      setReports(c.error ? [] : c.data || []);
       setArrangement(new Map((a.error ? [] : a.data || []).map((row) => [row.match_id, row.arrangement_status || 'none'])));
       setStatus('');
     }
@@ -116,6 +127,14 @@ export default function PublicLeaguePhasePage({ tournamentId }) {
     for (const row of forfeits) recorded.set(row.match_id, [...(recorded.get(row.match_id) || []), row.forfeiting_entry_id]);
     return new Map(matches.filter((m) => m.status === 'forfeit').map((m) => [m.id, forfeitingIds(m, recorded.get(m.id))]));
   }, [matches, forfeits]);
+  // Managers' reports by match, the home club's first.
+  const reportsByMatch = useMemo(() => {
+    const homeEntry = new Map(matches.map((m) => [m.id, m.home_entry_id]));
+    const map = new Map();
+    for (const row of reports) map.set(row.match_id, [...(map.get(row.match_id) || []), row]);
+    for (const [id, rows] of map) rows.sort((x, y) => (y.entry_id === homeEntry.get(id)) - (x.entry_id === homeEntry.get(id)));
+    return map;
+  }, [matches, reports]);
   const table = useMemo(
     () => calculateLeagueTable(entries, league, { split: leagueSplit(leagueFormat(tournament)), forfeitersByMatch }),
     [entries, league, tournament, forfeitersByMatch],
@@ -212,6 +231,7 @@ export default function PublicLeaguePhasePage({ tournamentId }) {
                 {forfeiters.length > 0 && <div className="wcc-fixture__tag wcc-fixture__tag--forfeit">Forfeited{forfeitNames.length ? ` by ${forfeitNames.join(' and ')}` : ''}</div>}
                 {club && <div className="wcc-fixture__when">MD{matchdayOf(m)} · {formatDate(m.fixture_date)}</div>}
                 {!isPlayed(m) && arrangement.has(m.id) && <div className={`wcc-arrangement ${ARRANGEMENT[arrangement.get(m.id)]?.[1] || 'is-none'}`}>{ARRANGEMENT[arrangement.get(m.id)]?.[0] || 'Not arranged yet'}</div>}
+                <MatchReports reports={reportsByMatch.get(m.id)} />
               </article>;
             })}
           </div>
@@ -233,6 +253,7 @@ export default function PublicLeaguePhasePage({ tournamentId }) {
                   return <article key={order} className="wcc-tie">
                     <div className="wcc-tie__teams"><span className={result.winnerId && result.winnerId === first?.id ? 'is-winner' : ''}>{first?.name || legs[0]?.home_placeholder || 'TBC'}</span><span className={result.winnerId && result.winnerId === second?.id ? 'is-winner' : ''}>{second?.name || legs[0]?.away_placeholder || 'TBC'}</span></div>
                     <div className="wcc-tie__legs">{legs.map((leg) => <span key={leg.id}>Leg {leg.leg} ({formatDate(leg.fixture_date)}): {scoreText(leg) || 'to play'}{leg.status === 'forfeit' ? ' (forfeited)' : ''}{leg.decided_by === 'fictional_extra_time' ? ' after FET' : ''}. </span>)}{result.reason === 'fet_required' ? 'Level: decided by Fictional Extra Time.' : ''}</div>
+                    <MatchReports reports={legs.flatMap((leg) => reportsByMatch.get(leg.id) || [])} />
                   </article>;
                 })}</div>
               </div>;
