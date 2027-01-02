@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabaseClient';
-import { LEAGUE_STAGE } from '../lib/leaguePhase.js';
 
 const OPEN_STATUSES = ['pending_admin_check', 'opponent_confirmed', 'appealed'];
 const TERMINAL_MATCH_STATUSES = ['played', 'forfeit', 'voided'];
@@ -16,17 +15,13 @@ function opponentName(fixture, selectedEntryId) {
     : entryTeamName(fixture.home_entry, fixture.home_placeholder);
 }
 
-// League-stage scores come from SM Sync, so managers only report forfeits there.
-function isSyncedFixture(fixture) {
-  return fixture.stage === LEAGUE_STAGE;
-}
-
 function managerRulingLabel(value) {
   if (value === 'opponent_forfeit') return 'Opponent forfeited';
   if (value === 'self_forfeit') return 'My team forfeited';
   return 'Played normally';
 }
 
+// Scores come from SM Sync, so managers only report forfeits here and appeal against results.
 export default function ManagerResultCentre({ selectedEntry, fixtures, onResultChanged }) {
   const [submissions, setSubmissions] = useState([]);
   const [scores, setScores] = useState({});
@@ -76,14 +71,14 @@ export default function ManagerResultCentre({ selectedEntry, fixtures, onResultC
   }
 
   async function submitResult(fixture) {
-    const managerRuling = rulings[fixture.id] || (isSyncedFixture(fixture) ? '' : 'played');
+    const managerRuling = rulings[fixture.id] || '';
     if (!managerRuling) return setStatus('Choose which team forfeited.');
     const score = scores[fixture.id] || {};
     const mine = Number(score.mine), theirs = Number(score.theirs);
     if (!Number.isInteger(mine) || !Number.isInteger(theirs) || mine < 0 || theirs < 0) return setStatus('Enter both scores as whole numbers.');
 
     const reason = (forfeitReasons[fixture.id] || '').trim();
-    if (managerRuling !== 'played' && !reason) return setStatus('Add a short reason when reporting a forfeit.');
+    if (!reason) return setStatus('Add a short reason when reporting a forfeit.');
     if (managerRuling === 'opponent_forfeit' && (mine <= theirs || mine - theirs < 3)) return setStatus('An opponent forfeit must give your team at least a three-goal advantage. Keep a better played scoreline, or use 3–0.');
     if (managerRuling === 'self_forfeit' && (theirs <= mine || theirs - mine < 3)) return setStatus('A self-reported forfeit must give your opponent at least a three-goal advantage. Keep a better played scoreline, or use 0–3.');
 
@@ -92,11 +87,9 @@ export default function ManagerResultCentre({ selectedEntry, fixtures, onResultC
     const awayScore = isHome ? theirs : mine;
     const homeName = entryTeamName(fixture.home_entry, fixture.home_placeholder);
     const awayName = entryTeamName(fixture.away_entry, fixture.away_placeholder);
-    const targetRuling = managerRuling === 'played'
-      ? 'played'
-      : managerRuling === 'opponent_forfeit'
-        ? (isHome ? 'home_forfeit_win' : 'away_forfeit_win')
-        : (isHome ? 'away_forfeit_win' : 'home_forfeit_win');
+    const targetRuling = managerRuling === 'opponent_forfeit'
+      ? (isHome ? 'home_forfeit_win' : 'away_forfeit_win')
+      : (isHome ? 'away_forfeit_win' : 'home_forfeit_win');
     const rulingText = managerRulingLabel(managerRuling);
     if (!window.confirm(`Publish ${homeName} ${homeScore}–${awayScore} ${awayName} provisionally?\n\nRuling: ${rulingText}${reason ? `\nReason: ${reason}` : ''}`)) return;
 
@@ -113,9 +106,7 @@ export default function ManagerResultCentre({ selectedEntry, fixtures, onResultC
       if (error) throw error;
 
       // The write is complete: confirmation must not depend on a later read.
-      setStatus(managerRuling === 'played'
-        ? 'Result published provisionally. Awaiting the administrator’s final check.'
-        : 'Forfeit reported provisionally. Awaiting the administrator’s final check.');
+      setStatus('Forfeit reported provisionally. Awaiting the administrator’s final check.');
       // Avoid blocking the button indefinitely on post-submit reads.
       const refreshes = await Promise.allSettled([
         Promise.race([
@@ -125,10 +116,10 @@ export default function ManagerResultCentre({ selectedEntry, fixtures, onResultC
         onResultChanged?.(),
       ]);
       if (refreshes.some((result) => result.status === 'rejected')) {
-        setStatus('Result published provisionally. Some details could not refresh; reload the page to see the latest fixtures.');
+        setStatus('Forfeit reported provisionally. Some details could not refresh; reload the page to see the latest fixtures.');
       }
     } catch (error) {
-      setStatus('Could not submit result: ' + (error?.message || 'Please try again.'));
+      setStatus('Could not report the forfeit: ' + (error?.message || 'Please try again.'));
     } finally {
       setLoading(false);
     }
@@ -147,16 +138,12 @@ export default function ManagerResultCentre({ selectedEntry, fixtures, onResultC
     setLoading(false);
   }
 
-  const syncedOnly = fixtures.length > 0 && fixtures.every(isSyncedFixture);
-
   // Keep post-submit confirmations and refresh warnings visible even when the
   // last outstanding fixture has moved into the results list.
   if (!visibleFixtures.length && !status) return null;
 
   return <section className="card portal-panel result-centre">
-    <div className="card-header"><p className="eyebrow">Result centre</p><h2>{syncedOnly ? 'Report forfeits and raise appeals' : 'Submit results, report forfeits and raise appeals'}</h2><p className="muted">{syncedOnly
-      ? 'There’s no need to submit league stage scores: they’re added automatically from Soccer Manager, usually the same evening or the next day. Use this only to report a forfeit, such as a match that was never arranged. The opposing manager may appeal, and an administrator completes the final check.'
-      : 'A submitted score or forfeit is published provisionally. The opposing manager may appeal, and an administrator completes the final check before any forfeit affects prize-draw eligibility.'}</p></div>
+    <div className="card-header"><p className="eyebrow">Result centre</p><h2>Report forfeits and raise appeals</h2><p className="muted">There’s no need to submit scores: they’re added automatically from Soccer Manager, usually the same evening or the next day. Use this only to report a forfeit, such as a match that was never arranged. The opposing manager may appeal, and an administrator completes the final check.</p></div>
     {status && <p className="status">{status}</p>}
     <div className="portal-fixtures">{visibleFixtures.map((fixture) => {
       const submission = byMatch.get(fixture.id);
@@ -167,19 +154,18 @@ export default function ManagerResultCentre({ selectedEntry, fixtures, onResultC
       const isOpponent = submission?.opponent_manager_id === selectedEntry.manager_id;
       const canRespond = isOpponent && OPEN_STATUSES.includes(submission?.status);
       const canSubmit = !submission && !TERMINAL_MATCH_STATUSES.includes(fixture.status);
-      const synced = isSyncedFixture(fixture);
-      const managerRuling = rulings[fixture.id] || (synced ? '' : 'played');
+      const managerRuling = rulings[fixture.id] || '';
 
       return <article className="result-submission-card" key={fixture.id}>
         <div><strong>{isHome ? 'Home' : 'Away'} vs {opponent}</strong><span>{fixture.round} · {fixture.fixture_date || 'Date TBC'}</span></div>
         {canSubmit && <div className="result-score-form">
-          <label>{synced ? 'Report a forfeit' : 'Result type'}<select value={managerRuling} onChange={(event) => changeRuling(fixture, event.target.value)}>{synced ? <option value="">No forfeit to report</option> : <option value="played">Played normally</option>}<option value="opponent_forfeit">Opponent forfeited</option><option value="self_forfeit">My team forfeited</option></select></label>
+          <label>Report a forfeit<select value={managerRuling} onChange={(event) => changeRuling(fixture, event.target.value)}><option value="">No forfeit to report</option><option value="opponent_forfeit">Opponent forfeited</option><option value="self_forfeit">My team forfeited</option></select></label>
           {managerRuling && <>
             <label>Your score<input type="number" min="0" value={scores[fixture.id]?.mine ?? ''} onChange={(event) => setScores((current) => ({ ...current, [fixture.id]: { ...current[fixture.id], mine: event.target.value } }))} /></label>
             <label>{opponent}<input type="number" min="0" value={scores[fixture.id]?.theirs ?? ''} onChange={(event) => setScores((current) => ({ ...current, [fixture.id]: { ...current[fixture.id], theirs: event.target.value } }))} /></label>
-            {managerRuling !== 'played' && <label>Forfeit reason<input value={forfeitReasons[fixture.id] || ''} onChange={(event) => setForfeitReasons((current) => ({ ...current, [fixture.id]: event.target.value }))} placeholder="e.g. fixture not organised, ineligible player, concession" /></label>}
-            {managerRuling !== 'played' && <p className="muted">The standard forfeit score is 3–0. If a better scoreline was actually achieved, you may keep it provided the non-forfeiting team leads by at least three goals.</p>}
-            <button type="button" onClick={() => submitResult(fixture)} disabled={loading}>{managerRuling === 'played' ? 'Publish result' : 'Report forfeit'}</button>
+            <label>Forfeit reason<input value={forfeitReasons[fixture.id] || ''} onChange={(event) => setForfeitReasons((current) => ({ ...current, [fixture.id]: event.target.value }))} placeholder="e.g. fixture not organised, ineligible player, concession" /></label>
+            <p className="muted">The standard forfeit score is 3–0. If a better scoreline was actually achieved, you may keep it provided the non-forfeiting team leads by at least three goals.</p>
+            <button type="button" onClick={() => submitResult(fixture)} disabled={loading}>Report forfeit</button>
           </>}
         </div>}
         {submission && <div className="result-submission-status"><strong>{mineSubmitted}–{theirsSubmitted}</strong><span className={`status-pill status-${submission.status}`}>{submission.status.replaceAll('_', ' ')}</span>{submission.submission_ruling && submission.submission_ruling !== 'played' && <span className="status-pill status-forfeit">Forfeit reported</span>}</div>}
