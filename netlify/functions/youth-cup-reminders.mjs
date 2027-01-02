@@ -1,3 +1,5 @@
+import { LEAGUE_STAGE } from '../../src/lib/leaguePhase.js';
+
 const json = (body, status = 200) => Response.json(body, { status });
 
 const TERMINAL_MATCH_STATUSES = new Set(['played', 'forfeit', 'voided', 'cancelled']);
@@ -44,16 +46,23 @@ function subjectFor(type, club, opponent) {
   return `New Youth Cup fixture: ${club} v ${opponent}`;
 }
 
-function bodyFor(type, details) {
+export function bodyFor(type, details) {
   const { club, opponent, venue, fixtureDate, stage, round, tournamentUrl } = details;
   const intro = type === 'deadline_day'
-    ? 'Your Youth Cup fixture date is today and the result is still outstanding.'
+    ? 'Your Youth Cup fixture is today.'
     : type === 'day_before'
       ? 'A quick reminder that your Youth Cup fixture is tomorrow.'
       : 'A Youth Cup fixture has been assigned to your club.';
   const roundText = [stage, round].filter(Boolean).join(' · ');
-  const responsibilitiesHtml = '<p><strong>Your responsibility as manager</strong></p><ul><li>Arrange the match with your opponent in good time.</li><li>For Saturday fixtures, the Soccer Manager match request must be sent <strong>before Wednesday</strong>.</li><li>Make sure the match is played and the result is submitted through My Matches.</li><li>If there is a problem arranging or playing the fixture, contact your opponent and the tournament organiser promptly rather than waiting for the deadline.</li></ul><p>These reminders are a courtesy and do not replace the Youth Cup rules or manager responsibilities.</p>';
-  const responsibilitiesText = 'Your responsibility as manager:\n- Arrange the match with your opponent in good time.\n- For Saturday fixtures, the Soccer Manager match request must be sent before Wednesday.\n- Make sure the match is played and the result is submitted through My Matches.\n- If there is a problem arranging or playing the fixture, contact your opponent and the tournament organiser promptly rather than waiting for the deadline.\n\nThese reminders are a courtesy and do not replace the Youth Cup rules or manager responsibilities.';
+  // League-stage scores are added from Soccer Manager Sync; knockout results still come from managers.
+  const resultDuty = stage === LEAGUE_STAGE
+    ? 'Make sure the match is played. There is no need to submit the result: the score is added automatically from Soccer Manager.'
+    : 'Make sure the match is played and the result is submitted through My Matches.';
+  const reportInvite = stage === LEAGUE_STAGE
+    ? 'Once the score is in, you can add a short match report in My Matches. It is optional, and appears with the result on the tournament page.'
+    : '';
+  const responsibilitiesHtml = `<p><strong>Your responsibility as manager</strong></p><ul><li>Arrange the match with your opponent in good time.</li><li>For Saturday fixtures, the Soccer Manager match request must be sent <strong>before Wednesday</strong>.</li><li>${resultDuty}</li><li>If there is a problem arranging or playing the fixture, contact your opponent and the tournament organiser promptly rather than waiting for the deadline.</li></ul>${reportInvite ? `<p>${reportInvite}</p>` : ''}<p>These reminders are a courtesy and do not replace the Youth Cup rules or manager responsibilities.</p>`;
+  const responsibilitiesText = `Your responsibility as manager:\n- Arrange the match with your opponent in good time.\n- For Saturday fixtures, the Soccer Manager match request must be sent before Wednesday.\n- ${resultDuty}\n- If there is a problem arranging or playing the fixture, contact your opponent and the tournament organiser promptly rather than waiting for the deadline.\n\n${reportInvite ? `${reportInvite}\n\n` : ''}These reminders are a courtesy and do not replace the Youth Cup rules or manager responsibilities.`;
   const html = `<!doctype html><html><body style="font-family:Arial,Helvetica,sans-serif;line-height:1.55;color:#172033"><h2>${escapeHtml(subjectFor(type, club, opponent))}</h2><p>${escapeHtml(intro)}</p><p><strong>${escapeHtml(club)}</strong> · ${escapeHtml(venue)} v ${escapeHtml(opponent)}<br>${escapeHtml(fixtureDate)}${roundText ? `<br>${escapeHtml(roundText)}` : ''}</p>${responsibilitiesHtml}<p><a href="${escapeHtml(tournamentUrl)}">Open Youth Cup</a> · <a href="https://manager.smtop100.blog/">Open My Matches</a></p><p style="color:#5f6f8e;font-size:13px">You opted in to Youth Cup reminders in My Matches. You can change or switch off reminders there at any time.</p></body></html>`;
   const text = `${intro}\n\n${club} · ${venue} v ${opponent}\n${fixtureDate}${roundText ? `\n${roundText}` : ''}\n\n${responsibilitiesText}\n\nYouth Cup: ${tournamentUrl}\nMy Matches: https://manager.smtop100.blog/\n\nYou opted in to these reminders in My Matches.`;
   return { html, text };
