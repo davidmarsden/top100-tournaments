@@ -1,6 +1,5 @@
--- League-stage scores are added from Soccer Manager Sync, so the fixture-day reminder no longer
--- asks managers to submit them and mentions the optional match report instead. Knockout fixtures
--- keep the old wording, because My Matches still takes their results from managers.
+-- Scores come from Soccer Manager Sync, so the fixture-day reminder no longer asks managers to
+-- submit them and mentions the optional match report instead.
 create or replace function public.enqueue_due_fixture_reminders()
 returns integer
 language plpgsql
@@ -32,11 +31,7 @@ begin
           case when v_row.fixture_date = v_today then 'Today: ' else 'Tomorrow: ' end
             || public.top100_entry_club_name(v_row.home_entry_id) || ' v ' || public.top100_entry_club_name(v_row.away_entry_id),
           v_row.tournament || ' · ' || coalesce(v_row.round, v_row.stage, 'Fixture')
-            || case
-              when v_row.fixture_date > v_today then ' · make sure the SM match is arranged'
-              when v_row.stage = 'league' then ' · no need to submit the result, but you can add a short match report afterwards'
-              else ' · submit the result once it is played'
-            end,
+            || case when v_row.fixture_date = v_today then ' · no need to submit the result, but you can add a short match report afterwards' else ' · make sure the SM match is arranged' end,
           '/',
           'fixture-reminder:' || v_row.id || ':' || v_row.fixture_date || ':' || (v_row.fixture_date = v_today) || ':' || v_account
         );
